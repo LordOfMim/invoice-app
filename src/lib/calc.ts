@@ -21,6 +21,10 @@ export type InvoiceBalance = {
   isFullyPaid: boolean;
   isPartiallyPaid: boolean;
   isOverdue: boolean;
+  /** Credit notes cover the whole amount this invoice demands (a cancellation or a full credit). */
+  isCredited: boolean;
+  /** Covered in full and at least one of the credit notes is a cancellation (Storno). */
+  isCancelled: boolean;
 };
 
 export function computeLineTotal(item: InvoiceLineItem): { net: number; tax: number; gross: number } {
@@ -31,7 +35,59 @@ export function computeLineTotal(item: InvoiceLineItem): { net: number; tax: num
   return { net, tax, gross };
 }
 
+/**
+ * Calculation method of new documents (see `Invoice.calcVersion`). Documents without the field were created before it
+ * existed and keep computing their VAT per line, so their amounts and print stay exactly as issued.
+ */
+export const CURRENT_CALC_VERSION = 2;
+
+/** True when a document computes its VAT per tax rate on the net sum of that rate (EN 16931), false for per line. */
+export function taxPerRate(invoice: Pick<Invoice, "calcVersion">): boolean {
+  return typeof invoice.calcVersion === "number" && invoice.calcVersion >= 2;
+}
+
+/** VAT of one tax rate on its net sum: the same arithmetic the E-Rechnung uses (rate as a percentage, rounded once). */
+export function computeTaxForBasis(basis: number, rate: number): number {
+  return roundMoney((basis * roundMoney(rate * 100)) / 100);
+}
+
+export type TaxGroup = { rate: number; basis: number; amount: number };
+
+/**
+ * Net sum and VAT per tax rate, in the order the rates first appear. Per-line documents report the sum of their
+ * rounded line taxes per rate (what they have always printed); per-rate documents the VAT on the net sum.
+ */
+export function computeTaxGroups(invoice: Pick<Invoice, "lineItems" | "calcVersion">): TaxGroup[] {
+  const groups = new Map<number, { net: number; lineTax: number }>();
+  for (const item of invoice.lineItems) {
+    const rate = item.taxRate ?? 0;
+    const { net, tax } = computeLineTotal(item);
+    const group = groups.get(rate) ?? { net: 0, lineTax: 0 };
+    group.net += net;
+    group.lineTax += tax;
+    groups.set(rate, group);
+  }
+  const perRate = taxPerRate(invoice);
+  return [...groups.entries()].map(([rate, group]) => {
+    const basis = roundMoney(group.net);
+    return { rate, basis, amount: perRate ? computeTaxForBasis(basis, rate) : roundMoney(group.lineTax) };
+  });
+}
+
+/** Amount in the last column of a printed position: gross per line (per-line VAT), net per line (VAT per rate). */
+export function lineDisplayTotal(item: InvoiceLineItem, invoice: Pick<Invoice, "calcVersion">): number {
+  const { net, tax } = computeLineTotal(item);
+  // Per-line documents: exactly the expression the templates have always printed.
+  return taxPerRate(invoice) ? net : net + tax;
+}
+
 export function computeInvoiceTotals(invoice: Invoice): InvoiceTotals {
+  if (taxPerRate(invoice)) {
+    const subtotal = roundMoney(invoice.lineItems.reduce((sum, item) => sum + computeLineTotal(item).net, 0));
+    const taxTotal = roundMoney(computeTaxGroups(invoice).reduce((sum, group) => sum + group.amount, 0));
+    return { subtotal, taxTotal, total: roundMoney(subtotal + taxTotal) };
+  }
+  // Per-line VAT, unchanged since the first release: every document without `calcVersion`.
   const subtotal = roundMoney(
     invoice.lineItems.reduce((sum, item) => sum + computeLineTotal(item).net, 0)
   );
@@ -112,6 +168,8 @@ export function computeInvoiceBalance(
   const isFullyPaid = remainingAmount <= 0;
   const isPartiallyPaid = !isFullyPaid && paidAmount > 0;
   const isOverdue = !isFullyPaid && invoice.dueDate < today;
+  const isCredited = creditTotal > 0 && creditTotal >= invoiceTotal;
+  const isCancelled = isCredited && creditNotes.some((creditNote) => creditNote.type === "storno");
   const status: InvoicePaymentStatus = isFullyPaid
     ? "paid"
     : isPartiallyPaid
@@ -131,7 +189,25 @@ export function computeInvoiceBalance(
     isFullyPaid,
     isPartiallyPaid,
     isOverdue,
+    isCredited,
+    isCancelled,
   };
+}
+
+/**
+ * Credited in full while nothing was received: nothing was paid, so the invoice is not "paid" but cancelled or
+ * credited. With a payment (or the manual "paid" mark) it stays paid; the refund is a separate matter.
+ */
+export function isCreditedWithoutPayment(invoice: Pick<Invoice, "paid">, balance: Pick<InvoiceBalance, "isCredited" | "ledgerPaidAmount">): boolean {
+  return balance.isCredited && balance.ledgerPaidAmount === 0 && !invoice.paid;
+}
+
+/**
+ * Money that went back to the customer for this invoice: what was received beyond the amount left after the credit
+ * notes, `max(0, paid − max(0, invoice − credits))`. A credit note on an unpaid invoice refunds nothing.
+ */
+export function computeRefundedAmount(invoiceTotal: number, creditTotal: number, paidAmount: number): number {
+  return roundMoney(Math.max(0, paidAmount - Math.max(0, invoiceTotal - creditTotal)));
 }
 
 export function convertInvoiceAmountToCurrency(

@@ -8,7 +8,8 @@ import { BACKUP_HINT_ID, dismissNotice, getNotices, getServerNotices, subscribeN
 
 /**
  * Results of the work the app did by itself (recurring invoices, a failed backup), above every page until dismissed.
- * The plain reminder to make a backup is no result: it stands as one quiet link in the top bar (BackupHint).
+ * The plain reminder to make a backup is no result: it stands as one quiet line at the foot of the navigation
+ * (BackupHint).
  */
 export function SessionNotices() {
   const all = useSyncExternalStore(subscribeNotices, getNotices, getServerNotices);
@@ -24,7 +25,7 @@ export function SessionNotices() {
           role={notice.id === "backup-failed" ? "alert" : "status"}
           title={notice.title}
           action={<>
-            {notice.href && <Link href={notice.href} onClick={() => dismissNotice(notice.id)} className="inline-flex min-h-8 items-center rounded-sm font-sans text-base font-medium tracking-snug underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{notice.linkLabel ?? "Öffnen"}</Link>}
+            {notice.href && <Link href={notice.href} onClick={() => dismissNotice(notice.id)} className="inline-flex min-h-8 items-center rounded-sm font-sans text-lg font-medium underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{notice.linkLabel ?? "Öffnen"}</Link>}
             <Button size="sm" variant="ghost" onClick={() => dismissNotice(notice.id)}>Ausblenden</Button>
           </>}
         >
@@ -35,7 +36,10 @@ export function SessionNotices() {
   );
 }
 
-/** Reminder to make a backup: a small link next to the save state. Following it puts the reminder to rest for a week. */
+/**
+ * Reminder to make a backup: an amber line above the save state at the foot of the navigation. Following it puts the
+ * reminder to rest for a week.
+ */
 export function BackupHint() {
   const notices = useSyncExternalStore(subscribeNotices, getNotices, getServerNotices);
   const hint = notices.find((notice) => notice.id === BACKUP_HINT_ID);
@@ -45,9 +49,9 @@ export function BackupHint() {
       href={hint.href ?? "/backup"}
       onClick={() => dismissNotice(hint.id)}
       title={hint.text}
-      className="no-print inline-flex h-7 shrink-0 items-center gap-1.5 rounded-pill bg-warn-tint px-2.5 font-sans text-base font-medium tracking-snug text-warn-ink outline-none transition-colors duration-150 hover:bg-warn-line focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:hidden"
+      className="no-print -mx-1.5 inline-flex min-h-8 items-center gap-2 rounded-sm px-1.5 font-sans text-base font-medium text-warn-ink outline-none underline-offset-3 transition-colors duration-100 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
     >
-      <span aria-hidden className="size-1.5 rounded-pill bg-warn" />
+      <span aria-hidden className="size-2 shrink-0 rounded-pill bg-warn" />
       {hint.title}
     </Link>
   );

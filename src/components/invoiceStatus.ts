@@ -1,8 +1,8 @@
-import { isDraftInvoice, type InvoiceBalance } from "@/lib/calc";
+import { isCreditedWithoutPayment, isDraftInvoice, type InvoiceBalance } from "@/lib/calc";
 import type { Invoice, Language } from "@/lib/domain";
 import type { Tone } from "@/components/ui/Status";
 
-export type InvoiceStatusKey = "draft" | "paid" | "partial" | "overdue" | "open";
+export type InvoiceStatusKey = "draft" | "cancelled" | "paid" | "partial" | "overdue" | "open";
 
 /**
  * One status word per invoice, shared by the list and the editor. An invoice without a number is a draft, whatever
@@ -11,6 +11,10 @@ export type InvoiceStatusKey = "draft" | "paid" | "partial" | "overdue" | "open"
 export function invoiceStatus(invoice: Invoice, balance: InvoiceBalance, language: Language): { key: InvoiceStatusKey; tone: Tone; label: string } {
   const de = language === "de";
   if (isDraftInvoice(invoice)) return { key: "draft", tone: "muted", label: de ? "Entwurf" : "Draft" };
+  // Fully credited and nothing received: not "paid". With a payment the invoice stays "paid".
+  if (isCreditedWithoutPayment(invoice, balance)) return balance.isCancelled
+    ? { key: "cancelled", tone: "muted", label: de ? "Storniert" : "Cancelled" }
+    : { key: "cancelled", tone: "muted", label: de ? "Gutgeschrieben" : "Credited" };
   if (balance.isFullyPaid) return { key: "paid", tone: "success", label: de ? "Bezahlt" : "Paid" };
   if (balance.isPartiallyPaid) return { key: "partial", tone: "attention", label: de ? "Teilweise bezahlt" : "Partially paid" };
   if (balance.isOverdue) return { key: "overdue", tone: "error", label: de ? "Überfällig" : "Overdue" };

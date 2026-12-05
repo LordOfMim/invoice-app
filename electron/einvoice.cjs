@@ -8,6 +8,7 @@ const { promisify } = require('node:util');
 const run = promisify(execFile);
 const { buildCii } = require('./einvoice-xml.cjs');
 const { renderZugferdPdf } = require('./einvoice-pdf.cjs');
+const { mustangFindings } = require('./einvoice-messages.cjs');
 const MUSTANG_SHA256 = '42d7868cb68264874a7b8cab4c3587b03b23ccc7cd72373da917f66758bb9736';
 const digest = b => crypto.createHash('sha256').update(b).digest('hex');
 const decode = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
@@ -21,8 +22,9 @@ function parseValidationReport(output, format) {
   const messages = [...report.matchAll(/<(error|warning|notice)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(m => ({ severity: m[1], message: decode(m[2].replace(/<[^>]+>/g, '')).trim() }));
   // Mustang can downgrade PDF/A issues to warnings. Require veraPDF's actual
   // compliance flag as well as XML and aggregate validation status.
-  const valid = statuses.length >= 2 && statuses.every(s => s === 'valid') && /<summary\s+status="valid"/.test(xmlPart) && (format !== 'zugferd' || /isCompliant=true/.test(pdfPart));
-  return { valid, validator: 'Mustangproject 2.26.0 (inkl. veraPDF)', profile: format === 'zugferd' ? 'ZUGFeRD / Factur-X EN16931 · PDF/A-3b' : 'XRechnung 3.0 · CII', messages, report };
+  const xmlValid = /<summary\s+status="valid"/.test(xmlPart), pdfValid = format !== 'zugferd' || /isCompliant=true/.test(pdfPart);
+  const valid = statuses.length >= 2 && statuses.every(s => s === 'valid') && xmlValid && pdfValid;
+  return { valid, xmlValid, pdfValid, validator: 'Mustangproject 2.26.0 (inkl. veraPDF)', profile: format === 'zugferd' ? 'ZUGFeRD / Factur-X EN16931 · PDF/A-3b' : 'XRechnung 3.0 · CII', messages, report };
 }
 async function getEInvoiceRuntimeStatus({ runtimeDir = path.join(__dirname, 'einvoice-runtime'), assetsDir = path.join(__dirname, 'einvoice-assets') } = {}) {
   try {
@@ -44,7 +46,8 @@ function assertDocument(d) {
   const close = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 0.000001;
   let subtotal = 0, taxTotal = 0;
   for (const l of d.lines) {
-    if (![l.quantity, l.unitPrice, l.net, l.taxRate].every(Number.isFinite) || l.quantity <= 0 || l.unitPrice < 0 || !close(round(l.quantity * l.unitPrice), l.net)) throw new Error('Positionsbeträge sind ungültig oder stimmen nicht mit Menge und Preis überein.');
+    // A discount line carries a negative quantity; a negative price is not allowed (BR-27).
+    if (![l.quantity, l.unitPrice, l.net, l.taxRate].every(Number.isFinite) || l.quantity === 0 || l.unitPrice < 0 || !close(round(l.quantity * l.unitPrice), l.net)) throw new Error('Positionsbeträge sind ungültig oder stimmen nicht mit Menge und Preis überein.');
     subtotal += l.net;
   }
   for (const t of d.taxes) {
@@ -61,6 +64,10 @@ function assertDocument(d) {
   if (d.deductions !== undefined && (!Array.isArray(d.deductions) || d.deductions.length > 500 || !close(round(d.deductions.reduce((s, x) => s + x.gross, 0)), prepaid))) throw new Error('Die Liste der Abschlagsrechnungen stimmt nicht mit dem abgezogenen Betrag überein.');
   if (d.extraNotes !== undefined && (!Array.isArray(d.extraNotes) || d.extraNotes.some(n => typeof n !== 'string'))) throw new Error('Ungültige E-Rechnungsdaten.');
   if (d.lines.some(l => l.taxCategory === 'AE') && !(typeof d.buyer.vatId === 'string' && d.buyer.vatId.trim())) throw new Error('Bei Steuerschuldnerschaft des Leistungsempfängers fehlt die Umsatzsteuer-ID des Empfängers.');
+  if (d.lines.some(l => l.taxCategory === 'K') && ![d.buyer.vatId, d.seller.vatId].every(v => typeof v === 'string' && v.trim())) throw new Error('Bei einer innergemeinschaftlichen Lieferung fehlen Umsatzsteuer-IDs.');
+  // Optional since the deliver-to address and the exemption reason code exist; older documents carry neither.
+  if (d.taxExemptionReasonCode !== undefined && (typeof d.taxExemptionReasonCode !== 'string' || !/^(?:VATEX-[A-Z0-9-]{1,40})?$/.test(d.taxExemptionReasonCode))) throw new Error('Ungültige E-Rechnungsdaten.');
+  if (d.deliverTo !== undefined && (!d.deliverTo || typeof d.deliverTo !== 'object' || ![d.deliverTo.street, d.deliverTo.postalCode, d.deliverTo.city, d.deliverTo.countryCode].every(v => typeof v === 'string' && v.trim()) || (d.deliverTo.name !== undefined && typeof d.deliverTo.name !== 'string'))) throw new Error('Strukturierte Adressdaten fehlen.');
 }
 async function exportEInvoice({ format, document, runtimeDir, assetsDir } = {}) {
   if (!['xrechnung', 'zugferd'].includes(format)) throw new Error('Unbekanntes E-Rechnungsformat.');
@@ -82,8 +89,10 @@ async function exportEInvoice({ format, document, runtimeDir, assetsDir } = {}) 
     }
     const validation = parseValidationReport(stdout, format);
     if (!validation.valid) {
-      const failure = new Error(`E-Rechnung konnte nicht freigegeben werden: ${validation.messages.filter(m => m.severity !== 'notice').slice(0, 5).map(m => m.message).join('\n') || 'Die PDF/A- oder XML-Prüfung ist fehlgeschlagen.'}`);
-      failure.validation = validation; throw failure;
+      // German findings at their fields; the validator's own wording travels along as `detail` of each finding.
+      const errors = mustangFindings(validation, document);
+      const failure = new Error(`E-Rechnung konnte nicht freigegeben werden: ${errors.map(e => e.message).join('\n')}`);
+      failure.validation = validation; failure.errors = errors; throw failure;
     }
     return { bytes, extension, mimeType: format === 'zugferd' ? 'application/pdf' : 'application/xml', validation };
   } finally { await fs.rm(temporary, { recursive: true, force: true }); }

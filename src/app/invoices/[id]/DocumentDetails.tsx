@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { Choice, Field } from "@/components/ui/Field";
@@ -16,6 +16,7 @@ import { advanceDeductionFrom, applyInvoiceKind, checkAdvanceDeductions, findAdv
 import type { AdvanceDeduction, AppSettings, CreditNote, Invoice, InvoiceKind } from "@/lib/domain";
 import { findDuplicateNumbers, suggestNextNumber } from "@/lib/invoiceNumber";
 import { formatMoney } from "@/lib/money";
+import { editDocumentDate, type DateEdit } from "./documentDate";
 import { fieldId } from "./fields";
 
 type Props = {
@@ -35,7 +36,6 @@ type Props = {
   save: (next: Invoice | ((prev: Invoice) => Invoice)) => void;
   /** Switches reverse charge (§ 13b) on or off; the editor remembers and restores the tax rates of the positions. */
   onReverseCharge: (enabled: boolean) => void;
-  clearErrors: (match: (field: string) => boolean) => void;
 };
 
 const KIND_LABEL: Record<InvoiceKind, string> = { standard: "Rechnung", advance: "Abschlagsrechnung", final: "Schlussrechnung" };
@@ -45,9 +45,11 @@ const KIND_LABEL: Record<InvoiceKind, string> = { standard: "Rechnung", advance:
  * invoice and the reverse-charge switch. A final invoice lists the advance invoices it deducts right here, because
  * they decide the amount the customer still has to pay.
  */
-export function DocumentDetails({ invoice, kind, documents, invoices, creditNotes, currency, locale, de, errors, save, onReverseCharge, clearErrors }: Props) {
+export function DocumentDetails({ invoice, kind, documents, invoices, creditNotes, currency, locale, de, errors, save, onReverseCharge }: Props) {
   const isQuote = kind === "quote";
   const noun = isQuote ? "Angebot" : "Rechnung";
+  // The document date edit in progress: the due date keeps the distance it had when the edit began (editDocumentDate).
+  const dateEdit = useRef<DateEdit | null>(null);
   const numberLabel = invoice.texts.invoiceNumberLabel || (isQuote ? "Angebotsnummer" : "Rechnungsnummer");
   const hasNumber = invoice.invoiceNumber.trim() !== "";
 
@@ -124,21 +126,29 @@ export function DocumentDetails({ invoice, kind, documents, invoices, creditNote
         <Input
           value={invoice.invoiceNumber}
           placeholder="noch keine Nummer"
-          onChange={(e) => { save({ ...invoice, invoiceNumber: e.target.value }); clearErrors((field) => field === "invoiceNumber"); }}
+          onChange={(e) => save({ ...invoice, invoiceNumber: e.target.value })}
         />
       </Field>
       <Field label={invoice.texts.invoiceDateLabel || (isQuote ? "Angebotsdatum" : "Rechnungsdatum")} id={fieldId("invoiceDate")} error={errors.invoiceDate}>
-        <Input type="date" value={invoice.invoiceDate} onChange={(e) => { save({ ...invoice, invoiceDate: e.target.value }); clearErrors((field) => field === "invoiceDate"); }} />
+        <Input
+          type="date"
+          value={invoice.invoiceDate}
+          onChange={(e) => {
+            const next = editDocumentDate(invoice, dateEdit.current, e.target.value);
+            dateEdit.current = next.edit;
+            save({ ...invoice, ...next.dates });
+          }}
+        />
       </Field>
       <Field label={invoice.texts.dueDateLabel || (isQuote ? "Gültig bis" : "Fällig am")} id={fieldId("dueDate")} error={errors.dueDate}>
-        <Input type="date" value={invoice.dueDate} onChange={(e) => { save({ ...invoice, dueDate: e.target.value }); clearErrors((field) => field === "dueDate"); }} />
+        <Input type="date" value={invoice.dueDate} onChange={(e) => save({ ...invoice, dueDate: e.target.value })} />
       </Field>
 
       {!hasNumber && suggestion && (
         <div className="flex flex-wrap items-center gap-3 @md:col-span-2 @2xl:col-span-3">
           <Button
             size="sm"
-            onClick={() => { save((prev) => (prev.invoiceNumber.trim() ? prev : { ...prev, invoiceNumber: suggestion })); clearErrors((field) => field === "invoiceNumber"); }}
+            onClick={() => save((prev) => (prev.invoiceNumber.trim() ? prev : { ...prev, invoiceNumber: suggestion }))}
           >
             Nächste Nummer übernehmen: {suggestion}
           </Button>
@@ -162,7 +172,6 @@ export function DocumentDetails({ invoice, kind, documents, invoices, creditNote
             onChange={(e) => {
               const serviceDate = e.target.value || undefined;
               save((prev) => ({ ...prev, einvoice: { ...(prev.einvoice ?? {}), serviceDate } }));
-              clearErrors((field) => field === "einvoice.serviceDate");
             }}
           />
         </Field>

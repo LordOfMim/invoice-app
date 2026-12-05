@@ -9,7 +9,8 @@ import { Button, LinkButton } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { SearchInput } from "@/components/ui/Input";
-import { EmptyState, Page, PageHeader, StatusNote } from "@/components/ui/Layout";
+import { Mail01Icon } from "@hugeicons/core-free-icons";
+import { EmptyState, LoadingState, Page, PageHeader, StatusNote } from "@/components/ui/Layout";
 import {
   acceptMailList, AUTOMATIC_SENDER, buildConversations, formatMailDate, getMailState, getServerMailState, loadMail, mailApi, matchesMail, personLabel,
   quoteForReply, replySubject, replyTarget, sender, subscribeMail, syncMail, unreadCount, withSignature, type ComposeDraft, type Conversation, type MailSummary,
@@ -43,8 +44,8 @@ function Row({ id, selected, unread, person, date, subject, marks, onSelect }: {
         aria-current={selected ? "true" : undefined}
         onClick={onSelect}
         className={cn(
-          "flex w-full min-w-0 items-start gap-2.5 px-3 py-2.5 text-left outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
-          selected ? "bg-surface-selected" : "hover:bg-surface-muted/60",
+          "flex w-full min-w-0 items-start gap-2.5 px-3 py-3 text-left outline-none transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+          selected ? "bg-surface-selected" : "hover:bg-surface-subtle",
         )}
       >
         <span aria-hidden className={cn("mt-2 size-2 shrink-0 rounded-pill", unread ? "bg-ink" : "bg-transparent")} />
@@ -63,7 +64,10 @@ function Row({ id, selected, unread, person, date, subject, marks, onSelect }: {
   );
 }
 
-/** The connected mailbox: inbox, sent messages and both together as conversations. */
+/**
+ * The connected mailbox: inbox, sent messages and both together as conversations. List and reader stand side by side
+ * on hairlines (no cards); below the wide layout only one of them is on screen. Mails are plain text only.
+ */
 export default function MailPage() {
   const desktop = useSyncExternalStore(noSubscribe, () => !!mailApi(), () => false);
   const mail = useSyncExternalStore(subscribeMail, getMailState, getServerMailState);
@@ -269,17 +273,17 @@ export default function MailPage() {
         />
 
         <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
-          <section ref={listSection} tabIndex={-1} aria-label={tab === "inbox" ? "Eingang" : tab === "sent" ? "Ausgang (gesendete E-Mails)" : "Gespräche"} className={cn("flex min-w-0 flex-col gap-3 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50", reading && "max-lg:hidden")}>
+          <section ref={listSection} id="mail-liste" tabIndex={-1} aria-label={tab === "inbox" ? "Eingang" : tab === "sent" ? "Ausgang (gesendete E-Mails)" : "Gespräche"} className={cn("flex min-w-0 flex-col gap-3 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50", reading && "max-lg:hidden")}>
             <Field label="Suchen" hideLabel>
               <SearchInput value={query} placeholder="Name, Adresse oder Betreff" onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} />
             </Field>
             {!mail.ready ? (
-              <p role="status" className="font-sans text-lg tracking-snug text-ink-muted">Postfach wird geladen …</p>
+              <LoadingState label="Postfach wird geladen …" rows={4} />
             ) : total === 0 ? (
               <EmptyState title={emptyText} description={emptyDescription} />
             ) : (
               <>
-                <ul className="flex min-w-0 flex-col divide-y divide-line overflow-hidden rounded-card-sm shadow-medium bg-surface">
+                <ul className="flex min-w-0 flex-col divide-y divide-line border-y border-line">
                   {tab === "threads"
                     ? visibleConversations.slice(0, limit).map((conversation) => {
                       const newest = conversation.messages[conversation.messages.length - 1];
@@ -323,13 +327,13 @@ export default function MailPage() {
             {reading && <div className="lg:hidden"><Button onClick={() => setSelected(null)}>Zurück zur Liste</Button></div>}
             {openMessage && (
               <>
-                <h2 ref={readerHeading} tabIndex={-1} className="break-words rounded-sm font-sans text-2xl font-semibold tracking-snug text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{openMessage.subject || "(ohne Betreff)"}</h2>
+                <h2 ref={readerHeading} tabIndex={-1} className="break-words rounded-sm font-sans text-title font-semibold tracking-title text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{openMessage.subject || "(ohne Betreff)"}</h2>
                 <MessageView key={openMessage.id} message={openMessage} customer={customerByAddress.get(sender(openMessage).address)} replyCustomer={replyCustomerOf(openMessage)} ownAddress={mail.email} onReply={reply} onDelete={setDeleting} onNotice={setNotice} />
               </>
             )}
             {openConversation && (
               <>
-                <h2 ref={readerHeading} tabIndex={-1} className="break-words rounded-sm font-sans text-2xl font-semibold tracking-snug text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{openConversation.subject}</h2>
+                <h2 ref={readerHeading} tabIndex={-1} className="break-words rounded-sm font-sans text-title font-semibold tracking-title text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{openConversation.subject}</h2>
                 {hiddenMessages > 0 && <div><Button onClick={() => { setConversationLimit((value) => value + CONVERSATION_PAGE); readerHeading.current?.focus(); }}>Ältere Nachrichten anzeigen ({hiddenMessages})</Button></div>}
                 {shownMessages.map((message, index) => (
                   <MessageView
@@ -348,7 +352,7 @@ export default function MailPage() {
                 ))}
               </>
             )}
-            {!reading && mail.ready && total > 0 && <p className="rounded-card-sm border border-dashed border-line px-4 py-10 text-center font-sans text-lg tracking-snug text-ink-muted">Wählen Sie links eine E-Mail aus.</p>}
+            {!reading && mail.ready && total > 0 && <EmptyState icon={Mail01Icon} title="Wählen Sie links eine E-Mail aus." />}
           </section>
         </div>
       </div>
@@ -368,6 +372,7 @@ export default function MailPage() {
           : "Dieses Postfach hat keinen Papierkorb. Die E-Mail wird endgültig gelöscht, auch bei Ihrem Anbieter."}
         confirmLabel="Löschen"
         variant="danger"
+        returnFocusSelector="#mail-liste"
       />
     </Page>
   );

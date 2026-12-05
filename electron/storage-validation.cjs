@@ -94,6 +94,8 @@ const validInvoice = recordGuard({
   advanceDeductions: (items) => validRecords(items, validAdvanceDeduction), reminders: (items) => validRecords(items, validReminder),
   documentKind: choices("quote"), quoteStatus: choices("open", "accepted", "declined"),
   convertedInvoiceId: stringValue, sourceQuoteId: stringValue,
+  // How the VAT is computed (src/lib/calc.ts); optional, new documents carry 2. Later methods stay accepted here.
+  calcVersion: (value) => Number.isSafeInteger(value) && value >= 1,
 });
 const validSettings = recordGuard({
   language: choices("de", "en"), currency: stringValue, defaultTaxRate: numberValue,

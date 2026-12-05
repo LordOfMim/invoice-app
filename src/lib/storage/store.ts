@@ -14,13 +14,17 @@ import type {
   TemplateVariant 
 } from "@/lib/domain";
 import { 
+  CURRENT_CALC_VERSION,
   computeInvoiceBalance,
+  computeRefundedAmount,
+  computeCreditTotal,
+  isCreditedWithoutPayment,
   isDraftInvoice,
   computeInvoicePayable,
   convertInvoiceAmountToCurrency,
 } from "@/lib/calc";
-import { isDateOnly, addMonthsAnchored, dateToLocalISO, daysBetweenDateOnly, monthKey, parseDateOnly, todayLocalISO } from "@/lib/date";
-import { createDeclaration, createQuoteFromDefaults, currentSender, invoiceFromQuote, switchReverseCharge, withSellerDefaults, type DeclarationDefaults } from "@/lib/documents";
+import { addDays, isDateOnly, addMonthsAnchored, dateToLocalISO, daysBetweenDateOnly, monthKey, parseDateOnly, todayLocalISO } from "@/lib/date";
+import { createDeclaration, createQuoteFromDefaults, currentSender, invoiceFromQuote, QUOTE_VALIDITY_DAYS, switchReverseCharge, withSellerDefaults, type DeclarationDefaults } from "@/lib/documents";
 import { roundMoney } from "@/lib/money";
 import { 
   createDefaultSettings, 
@@ -113,7 +117,9 @@ function asString(value: unknown, fallback: string | (() => string) = ""): strin
 function nowIso() { return new Date().toISOString(); }
 
 const migrationSettings = { ...createDefaultSettings(), defaultTaxRate: undefined };
-const migrationInvoice = createInvoiceFromDefaults(migrationSettings);
+// The base stored invoices are completed from. It must not carry `calcVersion`: an invoice stored without it keeps
+// computing its VAT per line, exactly as it was issued (see `Invoice.calcVersion`).
+const { calcVersion: _newDocumentsOnly, ...migrationInvoice }: Invoice = createInvoiceFromDefaults(migrationSettings);
 const migrationCustomer = createDefaultCustomer();
 const migrationProduct = createDefaultProduct();
 const migrationTag = createDefaultTag();
@@ -628,7 +634,9 @@ export function duplicateInvoiceById(adapter: StorageAdapter, id: string): Invoi
   const data = loadData(adapter);
   const existing = data.invoices.find((inv) => inv.id === id);
   if (!existing) return null;
-  const dup = duplicateInvoice(existing);
+  // The copy is today's work: dated today, due after the usual payment term (not the original's dates).
+  const today = todayLocalISO();
+  const dup: Invoice = { ...duplicateInvoice(existing), invoiceDate: today, dueDate: dueDateFor(today, data.settings) };
   saveData(adapter, { ...data, invoices: [dup, ...data.invoices] });
   return dup;
 }
@@ -1100,6 +1108,8 @@ function writeRecurringRun(
     recurringInvoiceId: recurringId,
     createdAt: nowIso,
     updatedAt: nowIso,
+    // Each run is a new document: VAT per tax rate (see `Invoice.calcVersion`; last key, see createInvoiceFromDefaults).
+    calcVersion: CURRENT_CALC_VERSION,
   };
   // A customer marked for § 13b gets the invoice without VAT, exactly as when the customer is chosen in the editor
   // (the tax rates of the schedule are remembered, so the switch can still be taken back on the draft).
@@ -1366,6 +1376,8 @@ export type DashboardStats = {
     partial: number;
     overdue: number;
     unpaid: number;
+    /** Credited in full without any payment (Storniert / Gutgeschrieben); not counted as paid. */
+    cancelled: number;
   };
   agingBuckets: {
     bucket: "current" | "1-30" | "31-60" | "61+";
@@ -1416,6 +1428,7 @@ export function getDashboardStats(adapter: StorageAdapter): DashboardStats {
     partial: 0,
     overdue: 0,
     unpaid: 0,
+    cancelled: 0,
   };
   const agingTotals = new Map<DashboardStats["agingBuckets"][number]["bucket"], { count: number; total: number }>([
     ["current", { count: 0, total: 0 }],
@@ -1445,7 +1458,8 @@ export function getDashboardStats(adapter: StorageAdapter): DashboardStats {
 
     totalBilled += effectiveTotal;
     totalPaid += Math.min(paidAmount, effectiveTotal);
-    statusCounts[balance.status]++;
+    if (isCreditedWithoutPayment(inv, balance)) statusCounts.cancelled++;
+    else statusCounts[balance.status]++;
 
     if (invoiceMonth === currentMonth) {
       issuedThisMonthCount++;
@@ -1514,12 +1528,23 @@ export function getDashboardStats(adapter: StorageAdapter): DashboardStats {
     }
   }
 
-  for (const creditNote of data.creditNotes) {
-    const invoice = invoicesById.get(creditNote.linkedInvoiceId);
-    const month = monthKey(creditNote.creditNoteDate);
-    if (!invoice || !month) continue;
-    const creditAmount = convertInvoiceAmountToCurrency(Math.max(0, creditNote.amount), invoice, baseCurrency);
-    revenueMap.set(month, (revenueMap.get(month) || 0) - creditAmount);
+  // Cash flow: a credit note lowers it only by the money that went back. Cancelling an unpaid invoice refunds nothing;
+  // after a payment the refund is what was received beyond the amount left. Credit notes are taken in date order, so
+  // each one carries the part of the refund it caused.
+  for (const [invoiceId, linked] of creditNotesByInvoiceId) {
+    const invoice = invoicesById.get(invoiceId);
+    if (!invoice || isDraftInvoice(invoice)) continue;
+    const balance = computeInvoiceBalance(invoice, linked, today);
+    const ordered = [...linked].sort((a, b) => (a.creditNoteDate ?? "").localeCompare(b.creditNoteDate ?? "") || (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+    let refundedSoFar = 0;
+    for (let index = 0; index < ordered.length; index++) {
+      const refunded = computeRefundedAmount(balance.invoiceTotal, computeCreditTotal(ordered.slice(0, index + 1)), balance.ledgerPaidAmount);
+      const share = roundMoney(refunded - refundedSoFar);
+      refundedSoFar = refunded;
+      const month = monthKey(ordered[index].creditNoteDate);
+      if (!month || share <= 0) continue;
+      revenueMap.set(month, (revenueMap.get(month) || 0) - convertInvoiceAmountToCurrency(share, invoice, baseCurrency));
+    }
   }
   
   // Sort revenue by month
@@ -1576,7 +1601,9 @@ export function duplicateQuoteById(adapter: StorageAdapter, id: string): Invoice
   const data = loadData(adapter);
   const existing = (data.quotes ?? []).find((quote) => quote.id === id);
   if (!existing) return null;
-  const copy: Invoice = { ...duplicateInvoice(existing), documentKind: "quote", quoteStatus: "open" };
+  // Dated today and valid for the usual period, so the copy is not "expired" from the start.
+  const today = todayLocalISO();
+  const copy: Invoice = { ...duplicateInvoice(existing), documentKind: "quote", quoteStatus: "open", invoiceDate: today, dueDate: addDays(today, QUOTE_VALIDITY_DAYS) };
   saveData(adapter, { ...data, quotes: [copy, ...(data.quotes ?? [])] });
   return copy;
 }

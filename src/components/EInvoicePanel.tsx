@@ -3,7 +3,8 @@
 import { useDocumentMail } from "@/components/mail/useDocumentMail";
 import { useRef, useState, type ReactNode } from "react";
 import type { EInvoiceDetails, EInvoiceParty, Invoice } from "@/lib/domain";
-import { derivedPaymentTerms, effectiveParty, prepareEInvoice, unitCodeFor, type EInvoiceError, type EInvoiceFormat } from "@/lib/einvoice";
+import { derivedPaymentTerms, effectiveParty, paymentTermsConflict, prepareEInvoice, suggestedExemptionReason, unitCodeFor, type EInvoiceError, type EInvoiceFormat } from "@/lib/einvoice";
+import { liveEInvoiceErrors, recordEInvoiceCheck, type EInvoiceCheck } from "@/lib/einvoice/live";
 import { Button } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Field } from "@/components/ui/Field";
@@ -18,9 +19,10 @@ type Props = {
   invoice: Invoice;
   onChange: (details: EInvoiceDetails) => void;
   onSaveDefaults: (details: EInvoiceDetails) => void;
-  /** Check results; kept by the editor so they survive switching tabs. */
+  /** Messages of the last check for the current invoice (the editor recomputes them for every change). */
   errors: EInvoiceError[];
-  onErrors: (errors: EInvoiceError[]) => void;
+  /** Remembers a check (format and the validator's findings) or forgets it after a successful export. */
+  onCheck: (check: EInvoiceCheck | undefined) => void;
   /** Leads to the control behind a message (also outside this tab). */
   onJump: (field: string) => void;
   fieldId: (field: string) => string;
@@ -73,7 +75,7 @@ function filled(values: (string | undefined)[]) {
  * E-Rechnung tab: structured details in collapsible groups (Overwatch `Disclosure`), then the two checked exports.
  * Nothing is saved unless the pinned validator succeeds (unchanged export path). Every message leads to its field.
  */
-export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErrors, onJump, fieldId, editTabLabel }: Props) {
+export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onCheck, onJump, fieldId, editTabLabel }: Props) {
   const details = invoice.einvoice ?? {};
   const [busy, setBusy] = useState<EInvoiceFormat | null>(null);
   const exportInFlight = useRef(false);
@@ -86,16 +88,20 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
   const effective = { seller: effectiveParty(invoice, "seller"), buyer: effectiveParty(invoice, "buyer") };
   const buyerParty = effective.buyer.party;
   const errorFor = (field: string) => errors.find((error) => error.field === field)?.message;
+  const termsConflict = paymentTermsConflict(invoice);
+  const days = (count: number) => `${count} ${count === 1 ? "Tag" : "Tage"}`;
+  const termsHint = termsConflict
+    ? `Hier stehen ${days(termsConflict.stated)}, bis zum Fälligkeitsdatum sind es ${days(termsConflict.actual)}. In der E-Rechnung steht deshalb die Bedingung aus dem Fälligkeitsdatum.`
+    : details.paymentTerms ? undefined : derivedPaymentTerms(invoice) ? "Ohne Eintrag ergibt sie sich aus dem Fälligkeitsdatum." : "Ohne Eintrag gelten die Hinweise der Rechnung.";
 
+  // A change no longer clears the messages: each one disappears once its own field is fixed.
   function change(key: keyof EInvoiceDetails, value: string) {
     onChange({ ...details, [key]: value });
-    onErrors([]);
     setSuccess("");
   }
 
   function changeParty(side: "seller" | "buyer", key: keyof EInvoiceParty, value: string) {
     onChange({ ...details, [side]: { ...details[side], [key]: value } });
-    onErrors([]);
     setSuccess("");
   }
 
@@ -116,8 +122,11 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
     onJump(field);
   }
 
-  function showErrors(next: EInvoiceError[]) {
-    onErrors(next);
+  /** Remembers the check and opens what it found: the pre-check of `format` plus the validator's (or app's) findings. */
+  function showErrors(format: EInvoiceFormat, findings: EInvoiceError[] = []) {
+    const check = recordEInvoiceCheck(invoice, format, findings);
+    onCheck(check);
+    const next = liveEInvoiceErrors(invoice, check);
     const groups = next.map((error) => groupOf(error.field)).filter((group): group is Group => group !== null);
     if (groups.length) setOpenGroups((previous) => new Set([...previous, ...groups]));
     requestAnimationFrame(() => document.getElementById("einvoice-messages")?.focus());
@@ -130,20 +139,24 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
     setSuccess("");
     const result = prepareEInvoice(invoice, format);
     if (!result.ok || !result.document) {
-      showErrors(result.errors);
+      showErrors(format);
       return;
     }
     const api = window.electronAPI as typeof window.electronAPI & {
-      exportEInvoice?: (payload: object) => Promise<{ ok: boolean; prepared?: boolean; canceled?: boolean; error?: string; attachment?: { id: string; name: string; size: number } }>;
+      exportEInvoice?: (payload: object) => Promise<{ ok: boolean; prepared?: boolean; canceled?: boolean; error?: string; errors?: EInvoiceError[]; attachment?: { id: string; name: string; size: number } }>;
     };
     if (!api?.exportEInvoice) {
-      showErrors([{ field: "", message: "Der geprüfte E-Rechnungsexport ist in der installierten Desktop-App verfügbar." }]);
+      showErrors(format, [{ field: "", message: "Der geprüfte E-Rechnungsexport ist in der installierten Desktop-App verfügbar." }]);
       return;
     }
+    // The validator's findings at their fields when the app passes them on; otherwise its message as one finding.
+    const rejected = (exported: { error?: string; errors?: EInvoiceError[] }) => showErrors(format, Array.isArray(exported.errors) && exported.errors.length
+      ? exported.errors.filter((error) => typeof error?.message === "string").map((error) => ({ ...error, field: typeof error.field === "string" ? error.field : "" }))
+      : [{ field: "", message: exported.error || "Die Datei konnte nicht erstellt werden." }]);
     exportInFlight.current = true;
     setBusy(format);
     setBusyDelivery(delivery);
-    onErrors([]);
+    onCheck(undefined);
     try {
       const email = {
         to: buyerParty.email || (buyerParty.electronicAddressScheme === "EM" ? buyerParty.electronicAddress : "") || "",
@@ -160,19 +173,19 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
       });
       if (direct) {
         if (exported.ok && exported.attachment) documentMail.composeWithAttachment({ to: email.to ?? "", subject: email.subject, text: email.body }, exported.attachment);
-        else if (!exported.canceled) showErrors([{ field: "", message: exported.error || "Die Datei konnte nicht erstellt werden." }]);
+        else if (!exported.canceled) rejected(exported);
         return;
       }
       if (delivery === "email" && exported.ok && exported.prepared !== true) {
-        showErrors([{ field: "", message: "Diese App-Version hat keinen E-Mailentwurf bestätigt. Bitte die aktuelle Desktop-App verwenden." }]);
+        showErrors(format, [{ field: "", message: "Diese App-Version hat keinen E-Mailentwurf bestätigt. Bitte die aktuelle Desktop-App verwenden." }]);
         return;
       }
       if (exported.ok) setSuccess(delivery === "email"
         ? `${format === "zugferd" ? "ZUGFeRD-PDF" : "XRechnung-XML"} geprüft und als E-Mailentwurf vorbereitet. Bitte im E-Mailprogramm prüfen und selbst senden.`
         : `${format === "zugferd" ? "ZUGFeRD-PDF" : "XRechnung-XML"} geprüft und gespeichert.`);
-      else if (!exported.canceled) showErrors([{ field: "", message: exported.error || "Die Datei konnte nicht erstellt werden." }]);
+      else if (!exported.canceled) rejected(exported);
     } catch (error) {
-      showErrors([{ field: "", message: error instanceof Error ? error.message : "Export fehlgeschlagen. Bitte erneut versuchen." }]);
+      showErrors(format, [{ field: "", message: error instanceof Error ? error.message : "Export fehlgeschlagen. Bitte erneut versuchen." }]);
     } finally {
       exportInFlight.current = false;
       setBusy(null);
@@ -268,10 +281,16 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
                 {errors.map((message, index) => (
                   <li key={index}>
                     {message.field ? (
-                      <button type="button" onClick={() => jump(message.field)} className={cn("rounded-sm text-left underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}>
+                      <button type="button" onClick={() => jump(message.field)} className={cn("rounded-sm text-left align-top underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}>
                         {message.message}
                       </button>
                     ) : message.message}
+                    {message.detail && (
+                      <details className="mt-1 text-sm">
+                        <summary className="w-fit cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">Technische Einzelheiten</summary>
+                        <p className="mt-1 font-mono text-sm break-words whitespace-pre-wrap">{message.detail}</p>
+                      </details>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -297,7 +316,7 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
                 <Input value={details.iban ?? ""} onChange={(event) => change("iban", event.target.value)} />
               </Field>
               <Field label="BIC (optional)" id={fieldId("einvoice.bic")}><Input value={details.bic ?? ""} onChange={(event) => change("bic", event.target.value)} /></Field>
-              <Field label="Zahlungsbedingungen" hint={details.paymentTerms ? undefined : derivedPaymentTerms(invoice) ? "Ohne Eintrag ergibt sie sich aus dem Fälligkeitsdatum." : "Ohne Eintrag gelten die Hinweise der Rechnung."} className="@lg:col-span-2" id={fieldId("einvoice.paymentTerms")}><Input value={details.paymentTerms ?? ""} placeholder={derivedPaymentTerms(invoice)} onChange={(event) => change("paymentTerms", event.target.value)} /></Field>
+              <Field label="Zahlungsbedingungen" hint={termsHint} className="@lg:col-span-2" id={fieldId("einvoice.paymentTerms")}><Input value={details.paymentTerms ?? ""} placeholder={derivedPaymentTerms(invoice)} onChange={(event) => change("paymentTerms", event.target.value)} /></Field>
             </div>
           ))}
           {group("tax", "Leistungsdatum und Steuer", details.serviceDate || details.taxCategory ? "Angaben eingetragen" : "Nur bei Bedarf", (
@@ -312,7 +331,7 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
                 </Select>
               </Field>
               <Field label="Begründung der Steuerbefreiung" className="@lg:col-span-2" error={errorFor("einvoice.taxExemptionReason")} id={fieldId("einvoice.taxExemptionReason")}>
-                <Input value={details.taxExemptionReason ?? ""} onChange={(event) => change("taxExemptionReason", event.target.value)} />
+                <Input value={details.taxExemptionReason ?? ""} placeholder={suggestedExemptionReason(details.taxCategory) || undefined} onChange={(event) => change("taxExemptionReason", event.target.value)} />
               </Field>
             </div>
           ))}
@@ -326,7 +345,7 @@ export function EInvoicePanel({ invoice, onChange, onSaveDefaults, errors, onErr
                     const field = `einvoice.unitCodes.${item.id}`;
                     return (
                       <Field key={item.id} label={`${index + 1}. ${item.description || "Position ohne Beschreibung"}`} error={errorFor(field)} id={fieldId(field)}>
-                        <Select value={details.unitCodes?.[item.id] ?? ""} onChange={(event) => { onChange({ ...details, unitCodes: { ...details.unitCodes, [item.id]: event.target.value || undefined } as Record<string, string> }); onErrors([]); }}>
+                        <Select value={details.unitCodes?.[item.id] ?? ""} onChange={(event) => { onChange({ ...details, unitCodes: { ...details.unitCodes, [item.id]: event.target.value || undefined } as Record<string, string> }); setSuccess(""); }}>
                           <option value="">{unitCodeFor(item.unit) ? `Automatisch aus „${item.unit || "Stück"}“` : `„${item.unit}“ nicht erkannt, bitte wählen`}</option><option value="C62">Stück / pauschal</option><option value="HUR">Stunde</option><option value="DAY">Tag</option><option value="WEE">Woche</option><option value="MON">Monat</option><option value="MTR">Meter / laufender Meter</option><option value="MTK">Quadratmeter</option><option value="MTQ">Kubikmeter</option><option value="KGM">Kilogramm</option><option value="TNE">Tonne</option><option value="LTR">Liter</option><option value="KMT">Kilometer</option><option value="SET">Satz</option>
                         </Select>
                       </Field>

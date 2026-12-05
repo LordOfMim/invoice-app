@@ -14,7 +14,7 @@ import type {
   TemplateCustomization, 
   TemplateVariant 
 } from "@/lib/domain";
-import { computeInvoicePayable } from "@/lib/calc";
+import { CURRENT_CALC_VERSION, computeInvoicePayable } from "@/lib/calc";
 import { addDays, dateToLocalISO } from "@/lib/date";
 
 function isoDateToday(): string {
@@ -188,6 +188,10 @@ export function createInvoiceFromDefaults(settings: AppSettings): Invoice {
 
     createdAt: nowIso,
     updatedAt: nowIso,
+
+    // A new document computes its VAT per tax rate (see `Invoice.calcVersion`). Last key on purpose: stored invoices
+    // are completed from this object without the field, and an import must not reorder the keys of a new one.
+    calcVersion: CURRENT_CALC_VERSION,
   };
 }
 
@@ -249,6 +253,8 @@ export function duplicateInvoice(invoice: Invoice): Invoice {
     convertedInvoiceId: undefined,
     sourceQuoteId: undefined,
     quoteStatus: invoice.documentKind === "quote" ? "open" : undefined,
+    // The copy is a new document and computes as one; the original keeps its own method and amounts.
+    calcVersion: CURRENT_CALC_VERSION,
     createdAt: nowIso,
     updatedAt: nowIso,
     lineItems,

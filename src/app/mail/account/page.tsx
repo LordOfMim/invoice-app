@@ -19,7 +19,10 @@ type Form = { name: string; email: string; user: string; password: string; imapH
 const loginOf = (form: Form) => [form.email.trim().toLowerCase(), form.user.trim() || form.email.trim().toLowerCase(), form.imapHost.trim().toLowerCase(), form.imapPort, form.smtpHost.trim().toLowerCase(), form.smtpPort].join("\n");
 const EMPTY: Form = { name: "", email: "", user: "", password: "", imapHost: "", imapPort: "993", smtpHost: "", smtpPort: "465", signature: "" };
 
-/** Connect one mailbox (IMAP for receiving, SMTP for sending). The details are checked before they are saved. */
+/**
+ * Connect one mailbox (IMAP for receiving, SMTP for sending). The details are checked before they are saved. Access
+ * first, servers folded (suggested from the address), signature, then what happens with the data (TLS, keychain).
+ */
 export default function MailAccountPage() {
   const desktop = useSyncExternalStore(noSubscribe, () => !!mailApi(), () => false);
   const { data } = usePersistedData();
@@ -155,8 +158,9 @@ export default function MailAccountPage() {
       <form noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <FormPage
           actions={<>
-            {existing && <Button variant="danger" disabled={busy} onClick={() => setConfirmRemove(true)}>Postfach entfernen</Button>}
             <Button type="submit" variant="primary" loading={busy} disabled={busy || !loaded || !!suggestion?.unsupported}>{busy ? "Verbindung wird geprüft …" : "Verbindung prüfen und speichern"}</Button>
+            {/* Removing is asked again in the dialog; only there is it red. */}
+            {existing && <Button variant="quiet" className="sm:ml-auto" disabled={busy} onClick={() => setConfirmRemove(true)}>Postfach entfernen …</Button>}
           </>}
         >
           {needsPassword && (canStorePassword

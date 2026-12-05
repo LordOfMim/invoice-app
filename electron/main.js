@@ -5,6 +5,8 @@ const http = require('http');
 const fs = require('fs');
 const { createDurableStoreClass, createSnapshotVerifier, ensurePrivateDirectory, syncDirectory } = require(path.join(__dirname, 'durable-store.cjs'));
 const { StorageClient } = require(path.join(__dirname, 'storage-client.cjs'));
+const { prepareStorage } = require(path.join(__dirname, 'sqlite-keys.cjs'));
+const { storageErrorPage } = require(path.join(__dirname, 'sqlite-error-page.cjs'));
 const { deliverEInvoice } = require(path.join(__dirname, 'einvoice-delivery.cjs'));
 const { ArchiveSession, folderStatus, readBackup, safeEntryName, writeBackup, writeBackupArchive, writeFileAtomic } = require(path.join(__dirname, 'local-files.cjs'));
 const { FileStore } = require(path.join(__dirname, 'file-store.cjs'));
@@ -16,6 +18,8 @@ const mailCore = require(path.join(__dirname, 'mail-core.cjs'));
 const APP_DATA_KEY = 'invoice-app:v1';
 const RECOVERY_KEY_PREFIX = `${APP_DATA_KEY}:recovery`;
 const STORE_NAME = 'invoice-app-data';
+// electron-store's encryption key of the legacy data file (compatibility with every installed version, not a secret).
+const LEGACY_ENCRYPTION_KEY = 'invoice-app-secure-key-2024';
 const AUX_DATA_KEY = 'fachunternehmer-defaults';
 // Main-only setting: the renderer can ask for a folder dialog but can never name a path itself.
 const BACKUP_FOLDER_KEY = 'autoBackupFolder';
@@ -105,6 +109,9 @@ let store;
 let storageOptions;
 let storeInitPromise;
 let actorPromise;
+// What get-app-info reports about local storage (no secrets, no key material).
+let storageInfo = { engine: 'pending' };
+let storageErrorWindow = null;
 let nextServer = null;
 const exportWorkers = new Set();
 
@@ -180,7 +187,7 @@ async function initializeStore() {
   const Store = (await import('electron-store')).default;
   const options = {
     name: STORE_NAME,
-    encryptionKey: 'invoice-app-secure-key-2024',
+    encryptionKey: LEGACY_ENCRYPTION_KEY,
     configFileMode: 0o600,
   };
   storageOptions = options;
@@ -204,15 +211,69 @@ async function initializeStore() {
   }
 }
 
+// Storage engine (docs/storage-sqlite.md): the encrypted SQLite database helferlein-data.sqlite whenever the system
+// keystore (Keychain, DPAPI, libsecret/KWallet) can hold its key; otherwise the legacy electron-store file, unchanged.
+// An existing database is never bypassed: a missing key, locked keystore, damage or a newer schema stops the start
+// visibly. Without a database the legacy file stays the source until the worker has migrated and verified it.
+function selectStorageEngine() {
+  const directory = app.getPath('userData');
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return prepareStorage({ directory, safeStorage, platform: process.platform, env: process.env });
+}
+
 async function ensureStorageActor() {
   if (!actorPromise) actorPromise = (async () => {
+    const selection = selectStorageEngine();
+    let reason = selection.reason;
+    if (selection.engine === 'sqlite') {
+      // Before a migration: the same checks and upgrade copy of the legacy file as before.
+      if (!selection.databaseExists) await initStore();
+      const actor = new StorageClient({
+        engine: 'sqlite', directory: app.getPath('userData'), name: STORE_NAME, encryptionKey: LEGACY_ENCRYPTION_KEY,
+        dataKey: selection.dataKey, keySource: selection.keySource, appVersion: app.getVersion(), platform: process.platform,
+        onLog: text => log('Storage:', text),
+      });
+      try {
+        await actor.ready;
+        const { engine, encryption, keySource, schemaVersion, migratedAt, legacyBackup, legacyState, dataValid } = actor.info;
+        storageInfo = { engine, encryption, keySource, schemaVersion, ...(migratedAt ? { migratedAt } : {}), ...(legacyBackup ? { legacyBackup } : {}) };
+        store = actor;
+        log('Storage engine:', JSON.stringify({ engine, keySource, schemaVersion, legacyState, ...(dataValid === false ? { dataValid } : {}) }));
+        return actor;
+      } catch (error) {
+        // The legacy file cannot be migrated (unreadable, invalid or from a newer version): it stays in use exactly
+        // as before, and the legacy engine reports the problem the way it always did.
+        if (error?.code !== 'HELFERLEIN_LEGACY_NOT_MIGRATABLE') throw error;
+        reason = 'legacy-not-migratable';
+        log('SQLite migration skipped:', String(error.message));
+      }
+    }
     await initStore();
     const actor = new StorageClient({ directory: app.getPath('userData'), name: STORE_NAME, encryptionKey: storageOptions.encryptionKey });
     await actor.ready;
     store = actor;
+    storageInfo = { engine: 'legacy-json', encryption: 'electron-store-fixed-key', keySource: 'built-in', schemaVersion: null, reason };
+    log('Storage engine:', JSON.stringify({ engine: 'legacy-json', reason }));
     return actor;
   })();
   return actorPromise;
+}
+
+// Shown instead of the app when local data cannot be opened safely. No preload, no scripts, no navigation.
+function showStorageError(error) {
+  if (storageErrorWindow && !storageErrorWindow.isDestroyed()) { storageErrorWindow.show(); storageErrorWindow.focus(); return; }
+  const win = new BrowserWindow({
+    width: 760, height: 640, minWidth: 480, minHeight: 360, show: false,
+    title: 'Helferlein – Daten konnten nicht geöffnet werden',
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, javascript: false },
+    icon: path.join(__dirname, '../public/icon.png'),
+  });
+  storageErrorWindow = win;
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.once('ready-to-show', () => { if (!win.isDestroyed()) win.show(); });
+  win.on('closed', () => { if (storageErrorWindow === win) storageErrorWindow = null; app.quit(); });
+  win.loadURL(storageErrorPage(error)).catch(loadError => log('Failed to show storage error:', String(loadError)));
 }
 
 let mainWindow;
@@ -235,7 +296,9 @@ function restorableBounds(saved) {
 // An installed app must never trust a stray NODE_ENV and attach to whatever listens on port 3000.
 const isDev = !app.isPackaged;
 const HOST = '127.0.0.1';
-let appPort = isDev ? 3000 : null;
+// Development only: HELFERLEIN_DEV_PORT points an unpackaged app at an isolated dev server (tests, parallel checkouts).
+const devPort = Number.parseInt(process.env.HELFERLEIN_DEV_PORT || '', 10);
+let appPort = isDev ? (Number.isInteger(devPort) && devPort > 1023 && devPort < 65536 ? devPort : 3000) : null;
 let appOrigin = `http://${HOST}:${appPort ?? 0}`;
 
 const startupLogBuffer = [];
@@ -440,9 +503,9 @@ async function createWindowInternal() {
   try {
     await ensureStorageActor();
   } catch (error) {
-    log('Failed to initialize electron-store:', error);
-    dialog.showErrorBox('Helferlein – Daten konnten nicht geladen werden', String(error));
-    app.quit();
+    log('Failed to initialize storage:', JSON.stringify({ code: error?.code, message: String(error?.message || error) }));
+    storageInfo = { engine: 'unavailable', code: error?.code };
+    showStorageError(error);
     return;
   }
 
@@ -587,12 +650,22 @@ app.on('activate', () => {
 
 // before-quit precedes renderer beforeunload, which can cancel quitting when
 // a save fails. Keep the server available until quitting is confirmed.
-app.on('will-quit', () => {
+// Quitting waits (bounded) for the storage worker: a running write or database copy finishes, the write-ahead log is
+// merged and the database lock released, instead of the process ending in the middle of it.
+const STORAGE_CLOSE_LIMIT_MS = 5000;
+let storageClosing = false;
+app.on('will-quit', (event) => {
   if (nextServer) {
     nextServer.kill();
   }
   for (const worker of exportWorkers) stopExportWorker(worker);
-  if (store instanceof StorageClient) void store.close().catch(() => {});
+  if (store instanceof StorageClient && !storageClosing) {
+    storageClosing = true;
+    event.preventDefault();
+    const closed = store.close().catch(error => log('Could not close storage:', String(error?.message || error)));
+    const limit = new Promise(resolve => setTimeout(resolve, STORAGE_CLOSE_LIMIT_MS).unref());
+    void Promise.race([closed, limit]).finally(() => app.quit());
+  }
 });
 
 function isTrustedSender(event, { allowFile = false } = {}) {
@@ -702,7 +775,8 @@ ipcMain.handle('get-app-info', (event) => {
   return {
     version: app.getVersion(),
     name: app.getName(),
-    path: app.getPath('userData')
+    path: app.getPath('userData'),
+    storage: { ...storageInfo },
   };
 });
 
@@ -779,7 +853,8 @@ ipcMain.handle('export-einvoice', async (event, payload) => {
         error ? reject(error) : resolve(message);
       }
       const timeout = setTimeout(() => { stopExportWorker(worker); finish(new Error('Die Prüfung hat das Zeitlimit überschritten. Bitte erneut versuchen.')); }, 240000);
-      worker.once('message', (message) => finish(message.ok ? null : new Error(message.error), message));
+      // A rejected document carries German findings at their fields (`errors`); the panel shows them at the inputs.
+      worker.once('message', (message) => finish(message.ok ? null : Object.assign(new Error(message.error), Array.isArray(message.errors) ? { errors: message.errors } : {}), message));
       worker.once('error', (error) => finish(error));
       worker.once('exit', () => {
         exportWorkers.delete(worker);
@@ -800,7 +875,7 @@ ipcMain.handle('export-einvoice', async (event, payload) => {
       ...(process.platform === 'darwin' ? { composeWithAttachment: openAppleMailComposeWithAttachment } : { openPath: filename => shell.openPath(filename) }),
       tempRoot: app.getPath('temp'),
     });
-  } catch (error) { return { ok: false, error: error.message || 'Export fehlgeschlagen.' }; }
+  } catch (error) { return { ok: false, error: error.message || 'Export fehlgeschlagen.', ...(Array.isArray(error?.errors) ? { errors: error.errors } : {}) }; }
   finally { eInvoiceExportRunning = false; }
 });
 

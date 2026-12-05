@@ -1,6 +1,6 @@
 import Image from "next/image";
 import type { Invoice, InvoiceLineItem, LogoPosition, LogoSize, TemplateCustomization } from "@/lib/domain";
-import { computeInvoicePayable, computeLineTotal, formatTaxPercent } from "@/lib/calc";
+import { computeInvoicePayable, formatTaxPercent, lineDisplayTotal } from "@/lib/calc";
 import { formatDocumentDate } from "@/lib/date";
 import { REVERSE_CHARGE_NOTE, invoiceKindOf, legalFooterLines } from "@/lib/documents";
 import { formatMoney, formatQuantity } from "@/lib/money";
@@ -219,9 +219,12 @@ function renderLineItemRow(
   currency: string, 
   locale: string, 
   columns: ColumnVisibility,
-  paddingClass: string
+  paddingClass: string,
+  invoice: Pick<Invoice, "calcVersion">
 ) {
-  const totals = computeLineTotal(item);
+  // Documents without `calcVersion` print net + tax per line exactly as before; documents that compute the VAT per
+  // rate (calcVersion 2, new documents only) print the net line amount, which adds up to the printed subtotal.
+  const lineAmount = lineDisplayTotal(item, invoice);
   const itemType = item.type ?? "item";
   
   // Calculate colspan for headers
@@ -276,7 +279,7 @@ function renderLineItemRow(
       {columns.showTax && (
         <td className={`${paddingClass} pr-2 text-right tabular-nums`}>{item.taxRate ? `${formatTaxPercent(item.taxRate).replace(".", locale.startsWith("de") ? "," : ".")}%` : ""}</td>
       )}
-      <td className={`${paddingClass} text-right tabular-nums`}>{formatMoney(totals.net + totals.tax, currency, locale)}</td>
+      <td className={`${paddingClass} text-right tabular-nums`}>{formatMoney(lineAmount, currency, locale)}</td>
     </tr>
   );
 }
@@ -326,7 +329,7 @@ export function LineItemsTable({ invoice, currency, locale, variant }: { invoice
         </tr>
       </thead>
       <tbody>
-        {invoice.lineItems.map((item) => renderLineItemRow(item, currency, locale, columns, paddingClass))}
+        {invoice.lineItems.map((item) => renderLineItemRow(item, currency, locale, columns, paddingClass, invoice))}
       </tbody>
     </table>
   );

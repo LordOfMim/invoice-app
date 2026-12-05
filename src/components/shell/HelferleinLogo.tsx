@@ -4,8 +4,8 @@ import { cn } from "@/components/platform/lib/cn";
 /*
  * The user's supplied Helferlein logo, served byte-for-byte from `public/branding/helferlein-logo.png`. The PNG has a
  * wide transparent canvas (1672×941), so each SVG viewport only crops the rendering to the visible artwork: the full
- * wordmark from sm upwards, the H mark alone below sm so the path and save status keep their room at 320px.
- * The link carries the accessible name; the artwork is decorative.
+ * wordmark, or with `mark` the H mark alone (narrow header). The link leads to the overview and carries the
+ * accessible name; the artwork is decorative.
  */
 
 const LOGO_SRC = "/branding/helferlein-logo.png";
@@ -18,15 +18,16 @@ function LogoImage({ viewBox, className }: { viewBox: string; className: string 
   );
 }
 
-export function HelferleinLogoLink({ className }: { className?: string }) {
+export function HelferleinLogoLink({ className, mark = false }: { className?: string; mark?: boolean }) {
   return (
     <Link
-      href="/invoices"
-      aria-label="Helferlein"
+      href="/dashboard"
+      aria-label="Helferlein, zur Übersicht"
       className={cn("inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50", className)}
     >
-      <LogoImage viewBox="96 288 1498 370" className="h-7.5 w-30 max-sm:hidden" />
-      <LogoImage viewBox="96 288 370 370" className="size-7 sm:hidden" />
+      {mark
+        ? <LogoImage viewBox="96 288 370 370" className="size-7" />
+        : <LogoImage viewBox="96 288 1498 370" className="h-7.5 w-30" />}
     </Link>
   );
 }

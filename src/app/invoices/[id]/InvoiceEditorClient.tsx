@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { UnderlineTabs } from "@/components/platform/underline-tabs";
 import { useDocumentMail } from "@/components/mail/useDocumentMail";
 import { cn } from "@/components/platform/lib/cn";
-import { Button } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/platform/dialog";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { Field } from "@/components/ui/Field";
 import { FormPage, FormSection } from "@/components/ui/FormLayout";
@@ -17,19 +18,21 @@ import { Select } from "@/components/ui/Select";
 import { DashedBadge, StatusPill } from "@/components/ui/Status";
 import { Textarea } from "@/components/ui/Textarea";
 import { InvoicePreview } from "@/components/templates/InvoicePreview";
+import { DocumentPreview } from "@/components/pdf-preview/DocumentPreview";
 import { EInvoicePanel } from "@/components/EInvoicePanel";
 import { PrintStyles } from "@/components/PrintStyles";
 import { usePageCrumb } from "@/components/shell/AppShell";
 import { formatDay, invoiceStatus, quoteStatus } from "@/components/invoiceStatus";
 import type { Invoice, InvoiceLineItem } from "@/lib/domain";
-import type { EInvoiceError } from "@/lib/einvoice";
-import { waitForInvoicePrintReady } from "@/lib/printing";
+import { liveEInvoiceErrors, type EInvoiceCheck } from "@/lib/einvoice/live";
+import { waitForInvoicePrintReady, withPrintLock } from "@/lib/printing";
+import { downloadPdf, printDocumentPdf } from "@/lib/pdf";
 import { buildPdfFilename } from "@/lib/filename";
 import { t } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
-import { computeInvoiceBalance } from "@/lib/calc";
+import { computeInvoiceBalance, isDraftInvoice } from "@/lib/calc";
 import { todayLocalISO } from "@/lib/date";
-import { declarationFromInvoice, lacksSellerDefaults, withSellerDefaults } from "@/lib/documents";
+import { declarationFromInvoice, lacksSellerDefaults, nextReminderLevel, reminderTitle, withSellerDefaults } from "@/lib/documents";
 import { loadDeclarationDefaults } from "@/lib/declarationDefaults";
 import { logoUrl } from "@/lib/storage/files";
 import { usePersistedData } from "@/lib/storage/useStore";
@@ -48,6 +51,7 @@ import {
   upsertInvoice,
 } from "@/lib/storage/store";
 import { PREVIEW_HASH, errorTarget, fieldId, tabHash, type EditorTab } from "./fields";
+import { applyIssue, planIssue, type IssuePlan } from "./issue";
 import { DocumentDetails } from "./DocumentDetails";
 import { ExtrasTab } from "./ExtrasTab";
 import { LineItemsEditor } from "./LineItems";
@@ -60,12 +64,16 @@ const QUOTE_TABS: EditorTab[] = ["edit", "extras"];
 
 /** Width of the workspace from which inputs and preview stand side by side (1280px Mac windows and wider). */
 const SPLIT_MIN_WIDTH = 880;
-/** A4 width in CSS pixels. */
-const PAPER_WIDTH = (210 * 96) / 25.4;
-const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5];
 /** A tax number the sender typed into the footer or the sender block by hand is on the paper as well. */
 const TAX_NUMBER_IN_TEXT = /steuer[-\s]?n(?:umme)?r|st\.?[-\s]?nr|ust\.?[-\s]?id|umsatzsteuer[-\s]?id|vat[-\s]?(?:id|no)/i;
-const NOTE_LINK = "rounded-sm text-left underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+// `align-top`: a wrapped link keeps its list bullet on the first line.
+const NOTE_LINK = "rounded-sm text-left align-top underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+/** The filled action of the header; focus lands here after „Rechnung stellen“ replaced the button. */
+const PRIMARY_ACTION_ID = "editor-primary-action";
+
+const noSubscribe = () => () => {};
+/** The desktop app can put the ordinary PDF into a mail (own mailbox or the system's mail program). */
+const canMailPdf = () => typeof window !== "undefined" && !!window.electronAPI?.emailInvoiceWithPdf;
 
 function initialTab(allowed: readonly EditorTab[]): EditorTab {
   if (typeof window === "undefined") return "edit";
@@ -88,12 +96,44 @@ function focusLater(id: string) {
 }
 
 /**
- * The invoice workspace (docs/design-reference.md, „Rechnungsarbeitsplatz“): identity with status and the main
- * actions on top, then inputs and the live paper preview side by side. The input column carries the areas of the
- * invoice as UnderlineTabs (Bearbeiten · Zahlungen · E-Rechnung · Gestaltung und mehr); the preview column sticks
- * below the top bar, scrolls by itself and has fit/zoom controls. When the workspace is narrower than
- * SPLIT_MIN_WIDTH, an Eingaben/Vorschau switch shows one of the two columns over the same document. Every input is
- * saved immediately (no save/discard buttons). There is exactly one preview in the DOM; the PDF print uses it.
+ * A dialog with its own buttons (the issue step and the choice of a correction). Focus returns to the control that
+ * opened it, unless the chosen button moved it on (e.g. „Erst ergänzen“ jumps to the missing field).
+ */
+function EditorDialog({ open, onClose, title, description, children, footer }: { open: boolean; onClose: () => void; title: string; description: ReactNode; children?: ReactNode; footer: ReactNode }) {
+  const opener = useRef<HTMLElement | null>(null);
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        closeLabel="Schließen"
+        onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const active = document.activeElement;
+          // A button that already placed the focus elsewhere wins; otherwise back to the opener (or the main action).
+          if (active && active !== document.body) return;
+          (opener.current?.isConnected ? opener.current : document.getElementById(PRIMARY_ACTION_ID))?.focus({ preventScroll: true });
+        }}
+      >
+        <DialogHeader className="pr-14">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className="text-xl">{description}</DialogDescription>
+        </DialogHeader>
+        {children && <DialogBody className="pb-2">{children}</DialogBody>}
+        <DialogFooter className="flex-row flex-wrap justify-end pt-4 max-sm:[&>button]:flex-1">{footer}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * The invoice workspace (docs/design-reference.md, „Rechnungsarbeitsplatz“): identity with status and one main
+ * action per state on top (a draft is issued with „Rechnung stellen“; an issued invoice is saved as PDF or sent),
+ * then inputs and the live PDF preview side by side. The input column carries the notes about the document and its
+ * areas as UnderlineTabs (Bearbeiten · Zahlungen · E-Rechnung · Gestaltung und mehr); the preview column sticks below
+ * the top bar, scrolls by itself and shows the real PDF in the desktop app (DocumentPreview). When the workspace is
+ * narrower than SPLIT_MIN_WIDTH, an Eingaben/Vorschau switch shows one of the two columns over the same document.
+ * Every input is saved immediately (no save/discard buttons). There is exactly one printed document in the DOM; the
+ * PDF export, the preview and the mail print it.
  *
  * Quotes (`kind="quote"`) are the same document in their own collection: the same editor without payments,
  * E-Rechnung and corrections, plus the step that turns the quote into an invoice.
@@ -120,41 +160,31 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [previewImmediate, setPreviewImmediate] = useState(false);
   const [tab, setTab] = useState<EditorTab>(() => initialTab(isQuote ? QUOTE_TABS : INVOICE_TABS));
-  const [einvoiceErrors, setEinvoiceErrors] = useState<EInvoiceError[]>([]);
+  /** The last E-Rechnung check; its errors are recomputed for every change instead of being cleared. */
+  const [einvoiceCheck, setEinvoiceCheck] = useState<EInvoiceCheck | undefined>(undefined);
+  const [issuePlan, setIssuePlan] = useState<IssuePlan | null>(null);
+  /** Taking details from the settings into an issued invoice waits for a confirmation. */
+  const [pendingDefaults, setPendingDefaults] = useState<"seller" | "sender" | null>(null);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const mailPdfAvailable = useSyncExternalStore(noSubscribe, canMailPdf, () => false);
   const [senderOpen, setSenderOpen] = useState<boolean | null>(null);
   const previewFrame = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const narrowSwitch = useRef<HTMLDivElement>(null);
-  const [fitScale, setFitScale] = useState(1);
-  const [zoom, setZoom] = useState<"fit" | number>("fit");
   const [split, setSplit] = useState(true);
+  const splitRef = useRef<boolean | null>(null);
   const [narrowView, setNarrowView] = useState<"form" | "preview">(initialNarrowView);
 
   const documents = data?.[collection];
   const invoice = useMemo(() => documents?.find((inv) => inv.id === id) ?? null, [documents, id]);
   const deferredInvoice = useDeferredValue(invoice);
+  // Fixing one field removes its message; the others stay until they are fixed (pre-check of the checked format plus
+  // the validator's findings whose field is unchanged). Inputs are never lost: every change is saved as before.
+  const einvoiceErrors = useMemo(
+    () => (deferredInvoice && einvoiceCheck ? liveEInvoiceErrors(deferredInvoice, einvoiceCheck) : []),
+    [deferredInvoice, einvoiceCheck],
+  );
   usePageCrumb(invoice ? invoice.invoiceNumber || (de ? "Ohne Nummer" : "No number") : null);
-
-  // Measure the committed pane before painting, including when a hidden pane
-  // becomes visible. clientWidth excludes its scrollbar; remove padding too.
-  useLayoutEffect(() => {
-    const frame = previewFrame.current;
-    if (!frame) return;
-    const style = getComputedStyle(frame);
-    const width = frame.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    if (width > 2) setFitScale(Math.min(1, (width - 2) / PAPER_WIDTH));
-  }, [invoice?.id, split, narrowView]);
-
-  // One observer on the real preview container: the fit scale follows its width (never per keystroke).
-  useEffect(() => {
-    const frame = previewFrame.current;
-    if (!frame) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width > 2) setFitScale(Math.min(1, (entry.contentRect.width - 2) / PAPER_WIDTH));
-    });
-    observer.observe(frame);
-    return () => observer.disconnect();
-  }, [invoice?.id]);
 
   // Resolve the initial layout before painting, then observe later resizes.
   // Only classes change; no inputs or preview remount.
@@ -163,6 +193,10 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
     if (!element) return;
     const updateLayout = (width: number) => {
       const nextSplit = width >= SPLIT_MIN_WIDTH;
+      // Only a change between split and narrow layout counts. The observer also fires when the content height
+      // changes (e.g. after switching to "Vorschau"); that must not switch the view back.
+      if (nextSplit === splitRef.current) return;
+      splitRef.current = nextSplit;
       // A resize must never hide the field the user is editing or move its focus.
       if (!nextSplit) {
         if (element.querySelector("#invoice-inputs")?.contains(document.activeElement)) setNarrowView("form");
@@ -214,19 +248,13 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
     else upsertInvoice(adapter, next, collection);
   }, [adapter, id, collection]);
 
-  const clearErrors = useCallback((match: (field: string) => boolean) => {
-    setEinvoiceErrors((previous) => (previous.some((error) => match(error.field)) ? previous.filter((error) => !match(error.field)) : previous));
-  }, []);
-
   const updateLineItem = useCallback((lineItemId: string, updater: (item: InvoiceLineItem) => InvoiceLineItem) => {
     save((prev) => ({ ...prev, lineItems: prev.lineItems.map((item) => (item.id === lineItemId ? updater(item) : item)) }));
-    clearErrors((field) => field.startsWith("lineItems"));
-  }, [save, clearErrors]);
+  }, [save]);
 
   const removeLineItem = useCallback((lineItemId: string) => {
     save((prev) => ({ ...prev, lineItems: prev.lineItems.filter((item) => item.id !== lineItemId) }));
-    clearErrors((field) => field.startsWith("lineItems"));
-  }, [save, clearErrors]);
+  }, [save]);
 
   const moveLineItem = useCallback((lineItemId: string, offset: -1 | 1) => {
     save((prev) => {
@@ -237,8 +265,7 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
       [lineItems[index], lineItems[target]] = [lineItems[target], lineItems[index]];
       return { ...prev, lineItems };
     });
-    clearErrors((field) => field.startsWith("lineItems"));
-  }, [save, clearErrors]);
+  }, [save]);
 
   const selectTab = useCallback((next: EditorTab, focus?: string) => {
     setTab(next);
@@ -281,9 +308,6 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
   const convertedInvoice = isQuote && invoice.convertedInvoiceId ? allInvoices?.find((inv) => inv.id === invoice.convertedInvoiceId) : undefined;
   const sourceQuote = !isQuote && invoice.sourceQuoteId ? allQuotes?.find((quote) => quote.id === invoice.sourceQuoteId) : undefined;
   const pdfPattern = isQuote ? "Angebot-{invoiceNumber}.pdf" : settings?.pdfFilenamePattern ?? "Rechnung-{invoiceNumber}.pdf";
-  const previewScale = zoom === "fit" ? fitScale : zoom;
-  const zoomIn = () => setZoom(ZOOM_STEPS.find((step) => step > previewScale + 0.001) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]);
-  const zoomOut = () => setZoom([...ZOOM_STEPS].reverse().find((step) => step < previewScale - 0.001) ?? ZOOM_STEPS[0]);
   const showNarrow = (view: "form" | "preview") => {
     setNarrowView(view);
     window.history.replaceState(null, "", `#${view === "preview" ? PREVIEW_HASH : tabHash[tab]}`);
@@ -293,6 +317,12 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
 
   /** A reminder needs an issued invoice that is past its due date with something left to pay (as in the invoice list). */
   const canRemind = !isQuote && !!invoice.invoiceNumber.trim() && balance.isOverdue && balance.remainingAmount > 0;
+  /** The letter a reminder would be now („Zahlungserinnerung“, „1. Mahnung“, „2. Mahnung“). */
+  const nextReminderName = reminderTitle(nextReminderLevel(invoice));
+  const lastReminder = [...(invoice.reminders ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.level - b.level).at(-1);
+  const isDraft = !isQuote && isDraftInvoice(invoice);
+  /** Issued: the customer already has this document, so changes and corrections are pointed out. */
+  const isIssued = !isQuote && !isDraft;
   /** Declarations written for this invoice, newest first. */
   const declarations = isQuote ? [] : (data?.contractorDeclarations ?? [])
     .filter((declaration) => declaration.invoiceId === invoice.id)
@@ -331,28 +361,21 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
     setPdfError(false);
     setPreviewImmediate(true);
     const filename = buildPdfFilename(pdfPattern, invoice);
-    const api = window.electronAPI as typeof window.electronAPI & {
-      saveDocument?: (payload: { filename: string; bytes: Uint8Array }) => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
-    };
+    const api = window.electronAPI;
     try {
-      await waitForInvoicePrintReady();
       if (api?.printToPDF) {
-        const bytes = await api.printToPDF({ printBackground: true, preferCSSPageSize: true });
+        // The same function and options as the live PDF preview: what the preview shows is what is saved.
+        const bytes = await withPrintLock(printDocumentPdf);
         if (!bytes) throw new Error("Die PDF konnte nicht erstellt werden.");
         if (api.saveDocument) {
-          const result = await api.saveDocument({ filename, bytes: new Uint8Array(bytes) });
+          const result = await api.saveDocument({ filename, bytes });
           if (!result.ok && !result.canceled) throw new Error(result.error || "Speichern fehlgeschlagen.");
           if (result.ok) setPdfMessage("PDF gespeichert.");
         } else {
-          const copy = new Uint8Array(bytes);
-          const url = URL.createObjectURL(new Blob([copy.buffer], { type: "application/pdf" }));
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = filename;
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          downloadPdf(bytes, filename);
         }
       } else {
+        await waitForInvoicePrintReady();
         const original = document.title;
         document.title = filename.replace(/\.pdf$/i, "");
         try { window.print(); } finally { document.title = original; }
@@ -393,7 +416,6 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
     // A customer marked for § 13b switches the document to reverse charge; it is never switched off silently.
     // Choosing a customer without the mark afterwards keeps it on and shows the note above the workspace instead.
     save(customer.reverseCharge && !invoice.reverseCharge ? switchReverseCharge(next, true, settings?.defaultTaxRate, products) : next);
-    clearErrors((field) => field === "buyer");
   };
 
   const handleCreateCreditNote = (type: "storno" | "gutschrift") => {
@@ -418,17 +440,23 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
     setPdfError(false);
     setPreviewImmediate(true);
     try {
-      await waitForInvoicePrintReady();
       // This is explicitly the ordinary PDF; validated E-invoice attachments
-      // are prepared separately from the E-Rechnung area.
+      // are prepared separately from the E-Rechnung area. Both ways print this window, so they wait for the preview.
       if (documentMail.available) {
-        await documentMail.composeWithPrint({ to, subject: subjectText, text: bodyText }, filename);
+        await withPrintLock(async () => {
+          await waitForInvoicePrintReady();
+          await documentMail.composeWithPrint({ to, subject: subjectText, text: bodyText }, filename);
+        });
         return;
       }
-      if (!window.electronAPI?.emailInvoiceWithPdf) {
+      const emailInvoiceWithPdf = window.electronAPI?.emailInvoiceWithPdf;
+      if (!emailInvoiceWithPdf) {
         throw new Error("Ein E-Mailentwurf mit normaler PDF ist in der installierten Desktop-App verfügbar.");
       }
-      const result = await window.electronAPI.emailInvoiceWithPdf({ to, subject: subjectText, body: bodyText, filename });
+      const result = await withPrintLock(async () => {
+        await waitForInvoicePrintReady();
+        return emailInvoiceWithPdf({ to, subject: subjectText, body: bodyText, filename });
+      });
       if (!result?.ok) throw new Error(result?.error || "Der E-Mailentwurf mit normaler PDF konnte nicht vorbereitet werden.");
       setPdfMessage("E-Mailentwurf mit normaler PDF vorbereitet. Bitte im E-Mailprogramm prüfen und selbst senden.");
     } catch (error) {
@@ -471,11 +499,71 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
     requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus());
   };
 
+  // One main action per state: a draft is issued first; an issued invoice is saved as PDF. Beside it at most one
+  // second action, the invoice's next task: the next reminder letter when it is overdue, recording a payment while
+  // it is open, otherwise sending it. Everything else stays under „Weitere Aktionen“. Quotes keep „PDF speichern“
+  // with the step into an invoice beside it.
+  const secondAction: "remind" | "payment" | "mail" | null = !isIssued ? null
+    : canRemind ? "remind"
+      : !balance.isFullyPaid ? "payment"
+        : documentMail.available || mailPdfAvailable ? "mail" : null;
+  const mailInHeader = secondAction === "mail";
+  const mailMenuLabel = documentMail.available ? (de ? "PDF per E-Mail senden" : "Send PDF by email") : de ? "PDF per E-Mail vorbereiten" : "Prepare email with PDF";
+  const openIssue = () => setIssuePlan(planIssue(invoice, documents ?? [], todayLocalISO()));
+  const issueDescription = (() => {
+    if (!issuePlan) return "";
+    const day = (iso: string) => formatDay(iso, locale);
+    const dates = issuePlan.movedDays
+      ? `Sie bekommt die Nummer ${issuePlan.invoiceNumber} und das heutige Datum ${day(issuePlan.invoiceDate)} (bisher ${day(invoice.invoiceDate)}).${issuePlan.dueDate ? ` Fällig am ${day(issuePlan.dueDate)}, mit dem gleichen Zahlungsziel.` : ""}`
+      : `Sie bekommt die Nummer ${issuePlan.invoiceNumber} und das Datum ${day(issuePlan.invoiceDate)}.${issuePlan.dueDate ? ` Fällig am ${day(issuePlan.dueDate)}.` : ""}`;
+    return dates;
+  })();
+  /** Mandatory details still missing when the invoice is issued (its number comes with the step itself). */
+  const issueMissing = missingDetails.filter((entry) => entry.key !== "number");
+  /** „Erst ergänzen“: to the first missing detail that has a field; the tax number lives in the E-Rechnung area. */
+  const completeFirst = () => {
+    setIssuePlan(null);
+    const target = issueMissing.find((entry) => entry.onJump);
+    if (target?.onJump) target.onJump();
+    else if (issueMissing.some((entry) => entry.key === "tax")) selectTab("einvoice");
+  };
+  /** Details from the settings: applied at once on a draft, after a confirmation on an issued invoice. */
+  const applyDefaults = (kind: "seller" | "sender") => {
+    if (isIssued) { setPendingDefaults(kind); return; }
+    if (kind === "seller") save((prev) => withSellerDefaults(prev, settings));
+    else if (settings) save((prev) => ({ ...prev, sender: { ...settings.defaultSender } }));
+  };
+  const confirmDefaults = () => {
+    if (pendingDefaults === "seller") save((prev) => withSellerDefaults(prev, settings));
+    else if (pendingDefaults === "sender" && settings) save((prev) => ({ ...prev, sender: { ...settings.defaultSender } }));
+  };
+  const senderMissing = missingDetails.some((entry) => entry.key === "sender");
+  const offerTax = taxNumberMissing && taxNumberInSettings;
+  const offerSender = senderMissing && senderInSettings;
+  const missingActions = offerTax || offerSender ? <>
+    {offerTax && <Button size="sm" onClick={() => applyDefaults("seller")}>Steuernummer aus den Einstellungen übernehmen{isIssued ? " …" : ""}</Button>}
+    {offerSender && <Button size="sm" onClick={() => applyDefaults("sender")}>Absender aus den Einstellungen übernehmen{isIssued ? " …" : ""}</Button>}
+  </> : undefined;
+  /** The missing details as one line of links (issued invoices, narrow layout). */
+  const missingLinks = issueMissing.map((entry, index) => (
+    <span key={entry.key}>
+      {index > 0 && ", "}
+      <button type="button" onClick={entry.onJump ?? (() => selectTab("einvoice"))} className={NOTE_LINK}>{entry.label}</button>
+    </span>
+  ));
+
   const description = <Facts items={[
     invoice.recipient.name || (de ? "Noch kein Empfänger" : "No recipient yet"),
     <span key="total" className="tabular-nums">{formatMoney(balance.effectiveTotal, currency, locale)}</span>,
     invoice.projectReference?.trim() || null,
     invoice.dueDate ? `${isQuote ? "gültig bis" : de ? "fällig am" : "due"} ${formatDay(invoice.dueDate, locale)}` : null,
+    // What was sent last, so the next letter is the right one.
+    !isQuote && lastReminder ? `${reminderTitle(lastReminder.level)} am ${formatDay(lastReminder.date, locale)}` : null,
+    sourceQuote ? (
+      <Link key="quote" href={`/quotes/${sourceQuote.id}`} className="rounded-sm underline underline-offset-3 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/50">
+        aus Angebot {sourceQuote.invoiceNumber || "ohne Nummer"}
+      </Link>
+    ) : null,
   ].filter(Boolean)} />;
 
   return (
@@ -494,10 +582,17 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
           </span>
         )}
         description={description}
-        meta={[de ? "Änderungen werden automatisch lokal gespeichert." : "Changes are saved locally automatically."]}
+        // The bottom bar says „Lokal gespeichert“ as well; in the narrow layout the line gives way to the inputs.
+        meta={split ? [de ? "Änderungen werden automatisch lokal gespeichert." : "Changes are saved locally automatically."] : undefined}
+        compact
         actions={(
           <>
-            <Button variant="primary" loading={pdfBusy} onClick={onPrint}>{pdfBusy ? (de ? "PDF wird erstellt …" : "Creating PDF …") : (de ? "PDF speichern" : "Save PDF")}</Button>
+            {isDraft
+              ? <Button id={PRIMARY_ACTION_ID} variant="primary" onClick={openIssue}>Rechnung stellen</Button>
+              : <Button id={PRIMARY_ACTION_ID} variant="primary" loading={pdfBusy} onClick={onPrint}>{pdfBusy ? (de ? "PDF wird erstellt …" : "Creating PDF …") : (de ? "PDF speichern" : "Save PDF")}</Button>}
+            {secondAction === "remind" && <LinkButton href={`/invoices/${invoice.id}/reminder`}>{nextReminderName} schreiben</LinkButton>}
+            {secondAction === "payment" && <Button onClick={() => selectTab("payments", PAYMENT_AMOUNT_ID)}>{de ? "Zahlung erfassen" : "Record payment"}</Button>}
+            {mailInHeader && <Button onClick={() => { void handleEmailInvoice(); }}>{documentMail.available ? "Per E-Mail senden" : "E-Mail vorbereiten"}</Button>}
             {isQuote && <Button onClick={handleConvert}>{convertedInvoice ? "Rechnung öffnen" : "In Rechnung umwandeln"}</Button>}
             <OverflowMenu
               label={de ? "Weitere Aktionen" : "More actions"}
@@ -519,9 +614,9 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
                 { kind: "separator" },
                 { label: "Angebot löschen …", tone: "danger", onSelect: () => setConfirmDelete(true) },
               ] : [
-                { label: documentMail.available ? (de ? "Normale PDF per E-Mail senden" : "Send ordinary PDF by email") : de ? "Normale PDF per E-Mail vorbereiten" : "Prepare email with ordinary PDF", onSelect: () => { void handleEmailInvoice(); } },
-                !balance.isFullyPaid && { label: t(language, "actions.addPayment"), onSelect: () => selectTab("payments", PAYMENT_AMOUNT_ID) },
-                canRemind && { kind: "link", label: "Zahlungserinnerung schreiben", href: `/invoices/${invoice.id}/reminder` },
+                isDraft && { label: pdfBusy ? "PDF wird erstellt …" : "Entwurf als PDF speichern", onSelect: () => { void onPrint(); } },
+                !mailInHeader && { label: mailMenuLabel, onSelect: () => { void handleEmailInvoice(); } },
+                secondAction !== "payment" && !balance.isFullyPaid && { label: de ? "Zahlung erfassen" : "Record payment", onSelect: () => selectTab("payments", PAYMENT_AMOUNT_ID) },
                 {
                   label: t(language, "actions.duplicate"),
                   onSelect: () => {
@@ -546,105 +641,11 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
         )}
       />
 
-      <div className="no-print mt-4 flex flex-col gap-3 empty:hidden">
-        {pdfMessage && <StatusNote tone={pdfError ? "error" : "ok"} role={pdfError ? "alert" : "status"}>{pdfMessage}</StatusNote>}
-        {logoMissing && (
-          <StatusNote tone="attention" title={de ? "Die Logo-Datei ist nicht mehr vorhanden." : "The logo file is no longer available."}>
-            {de ? "Das Dokument wird ohne Logo gedruckt. Bitte das Logo neu wählen oder eine Sicherung mit Anhängen wiederherstellen." : "The document prints without a logo. Choose the logo again or restore a backup with attachments."}
-          </StatusNote>
-        )}
-        {convertedInvoice && (
-          <StatusNote tone="ok" title="Aus diesem Angebot ist eine Rechnung entstanden.">
-            <Link href={`/invoices/${convertedInvoice.id}`} className="underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-              Rechnung {convertedInvoice.invoiceNumber || "ohne Nummer"} öffnen
-            </Link>
-          </StatusNote>
-        )}
-        {sourceQuote && (
-          <StatusNote tone="info">
-            Erstellt aus{" "}
-            <Link href={`/quotes/${sourceQuote.id}`} className="underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-              Angebot {sourceQuote.invoiceNumber || "ohne Nummer"}
-            </Link>
-            .
-          </StatusNote>
-        )}
-        {declarations.length > 0 && (
-          <StatusNote tone="info" title={declarations.length === 1 ? "Fachunternehmererklärung zu dieser Rechnung" : `Fachunternehmererklärungen zu dieser Rechnung (${declarations.length})`}>
-            <ul className="flex flex-col gap-0.5">
-              {declarations.map((declaration) => (
-                <li key={declaration.id}>
-                  <Link href={`/fachunternehmer/${declaration.id}`} className="underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-                    {declaration.kommission || "Ohne Bauvorhaben"}, {formatDay(declaration.date, locale)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </StatusNote>
-        )}
-        {reverseChargeMismatch && selectedCustomer && (
-          <StatusNote
-            tone="attention"
-            title={`${isQuote ? "Dieses Angebot wird ohne Umsatzsteuer erstellt" : "Diese Rechnung wird ohne Umsatzsteuer gestellt"} (§ 13b UStG), der gewählte Kunde ist dafür nicht vorgemerkt.`}
-            action={<>
-              <Button size="sm" onClick={() => setReverseCharge(false)}>Umsatzsteuer wieder berechnen</Button>
-              <Button size="sm" variant="ghost" onClick={() => upsertCustomer(adapter, { ...selectedCustomer, reverseCharge: true })}>Kunde für § 13b vormerken</Button>
-            </>}
-          >
-            „Umsatzsteuer wieder berechnen“ setzt die Positionen auf ihre vorherigen Steuersätze zurück und entfernt den Hinweis auf § 13b. Trifft § 13b bei {selectedCustomer.name || "diesem Kunden"} zu, merken Sie den Kunden dafür vor.
-          </StatusNote>
-        )}
-        {missingDetails.length > 0 && (
-          <StatusNote
-            tone="attention"
-            title="Für eine vollständige Rechnung fehlt noch:"
-            action={taxNumberMissing && taxNumberInSettings ? <Button size="sm" onClick={() => save((prev) => withSellerDefaults(prev, settings))}>Steuernummer aus den Einstellungen übernehmen</Button> : undefined}
-          >
-            <ul className="mt-1 flex flex-col gap-1">
-              {missingDetails.map((entry) => (
-                <li key={entry.key}>
-                  {entry.key === "sender"
-                    ? senderInSettings
-                      ? <>{entry.label}: <button type="button" onClick={() => save((prev) => ({ ...prev, sender: { ...settings!.defaultSender } }))} className={NOTE_LINK}>aus den Einstellungen übernehmen</button></>
-                      : <>{entry.label}: einmal in den <Link href="/settings" className={NOTE_LINK}>Einstellungen unter „Standard-Absender“</Link> eintragen, dann steht er auf jeder neuen Rechnung, oder <button type="button" onClick={entry.onJump} className={NOTE_LINK}>nur für diese Rechnung</button>.</>
-                  : entry.onJump
-                    ? <button type="button" onClick={entry.onJump} className={NOTE_LINK}>{entry.label}</button>
-                    : <>
-                      {entry.label}
-                      {!taxNumberInSettings && <>: einmal in den <Link href="/settings" className={NOTE_LINK}>Einstellungen unter „Steuer und Bankverbindung“</Link> eintragen oder nur für diese Rechnung im Bereich <button type="button" onClick={() => selectTab("einvoice")} className={NOTE_LINK}>E-Rechnung</button> unter „Ihre Angaben als Rechnungssteller“.</>}
-                    </>}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2">Ein Klick auf eine Angabe führt zum passenden Feld. Speichern und PDF sind weiterhin möglich.{missingDetails.some((entry) => entry.key === "serviceDate") ? " Steht der Leistungszeitraum bereits im Text der Rechnung, ist das Leistungsdatum nicht zusätzlich nötig." : ""}</p>
-          </StatusNote>
-        )}
-        {!isQuote && invoice.layout.showFooter && lacksSellerDefaults(invoice, settings) && !(taxNumberMissing && taxNumberInSettings) && (
-          <StatusNote
-            tone="info"
-            title="Steuernummer oder Bankverbindung aus den Einstellungen fehlen auf dieser Rechnung."
-            action={<Button size="sm" onClick={() => save((prev) => withSellerDefaults(prev, settings))}>Aus den Einstellungen übernehmen</Button>}
-          >
-            Sie werden in der Fußzeile gedruckt und für die E-Rechnung verwendet.
-          </StatusNote>
-        )}
-        {creditNotes.length > 0 && (
-          <StatusNote tone="attention" title={`${t(language, "invoice.linkedCreditNotes")} (${creditNotes.length})`}>
-            <ul className="flex flex-col gap-0.5">
-              {creditNotes.map((cn) => (
-                <li key={cn.id}>
-                  <Link href={`/credit-notes/${cn.id}`} className="underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-                    {cn.creditNoteNumber || (de ? "Ohne Nummer" : "No number")}, {t(language, `creditNotes.${cn.type}`)}, {formatMoney(cn.amount, currency, locale)}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </StatusNote>
-        )}
-      </div>
+      {pdfMessage && <StatusNote className="no-print mt-4" tone={pdfError ? "error" : "ok"} role={pdfError ? "alert" : "status"}>{pdfMessage}</StatusNote>}
 
-      <div className="no-print mt-5 mb-4 flex flex-wrap items-center justify-between gap-3">
-        {!split && (
+      {!split && (
+        // The switch stays under the header while scrolling, so the preview is one click away from any field.
+        <div className="invoice-narrow-switch no-print sticky top-(--shell-header) z-20 -mx-(--page-inline) mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-(--page-inline) py-2">
           <div ref={narrowSwitch} role="group" aria-label={de ? "Ansicht des Rechnungsarbeitsplatzes" : "Invoice workspace view"} className="inline-flex gap-0.5 rounded-md bg-surface-muted p-0.5">
             {(["form", "preview"] as const).map((view) => (
               <button key={view} type="button" aria-pressed={narrowView === view} aria-controls={view === "form" ? "invoice-inputs" : "invoice-live-preview"} onClick={() => showNarrow(view)} className={cn("min-h-9 rounded-sm px-4 font-sans text-lg font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring/50", narrowView === view ? "bg-surface shadow-low" : "text-ink-body hover:text-ink")}>
@@ -652,13 +653,121 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
               </button>
             ))}
           </div>
-        )}
-        {/* The split workspace already shows the preview, so the hint only accompanies the toggle. */}
-        {!split && <span className="font-sans text-base tracking-snug text-ink-body">{de ? "Änderungen erscheinen direkt in der Vorschau." : "Changes appear directly in the preview."}</span>}
-      </div>
+          {/* The split workspace already shows the preview, so the hint only accompanies the toggle. */}
+          <span className="font-sans text-base tracking-snug text-ink-body">{de ? "Die Vorschau folgt Ihren Eingaben." : "The preview follows your input."}</span>
+        </div>
+      )}
 
-      <div ref={workspace} className={cn("invoice-workspace grid min-w-0 items-start gap-6", split && "grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]")}>
+      {/* Wider windows give the preview more room, so „Einpassen“ reads at about 85 % at 1440px while the inputs keep
+          two field columns. From 1800px both halves are wide enough and share evenly. */}
+      <div ref={workspace} className={cn("invoice-workspace mt-6 grid min-w-0 items-start gap-8", split && "grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] min-[1360px]:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] min-[1800px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]", !split && "mt-4")}>
         <div id="invoice-inputs" className={cn("invoice-input-pane no-print min-w-0", !split && narrowView !== "form" && "screen-hidden")}>
+          {/* Notes about the whole document sit above its areas, next to the preview instead of above both. */}
+          <div className="mb-6 flex flex-col gap-3 empty:hidden">
+            {/* Issued invoices stay editable (a lock would be a product decision), but the change is named. */}
+            {/* Missing mandatory details of an issued invoice join this one quiet note instead of an amber box. */}
+            {isIssued && (
+              <StatusNote tone="info" action={missingActions}>
+                <p>
+                  Gestellt am {formatDay(invoice.invoiceDate, locale)}. Änderungen ändern das Dokument, das Ihr Kunde schon hat. Für Korrekturen:{" "}
+                  <button type="button" onClick={() => setCorrectionOpen(true)} className={NOTE_LINK}>Storno oder Gutschrift</button>.
+                </p>
+                {missingDetails.length > 0 && <p className="mt-1">Auf dieser Rechnung fehlt noch: {missingLinks}</p>}
+              </StatusNote>
+            )}
+            {logoMissing && (
+              <StatusNote tone="attention" title={de ? "Die Logo-Datei ist nicht mehr vorhanden." : "The logo file is no longer available."}>
+                {de ? "Das Dokument wird ohne Logo gedruckt. Bitte das Logo neu wählen oder eine Sicherung mit Anhängen wiederherstellen." : "The document prints without a logo. Choose the logo again or restore a backup with attachments."}
+              </StatusNote>
+            )}
+            {convertedInvoice && (
+              <StatusNote tone="ok" title="Aus diesem Angebot ist eine Rechnung entstanden.">
+                <Link href={`/invoices/${convertedInvoice.id}`} className="underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+                  Rechnung {convertedInvoice.invoiceNumber || "ohne Nummer"} öffnen
+                </Link>
+              </StatusNote>
+            )}
+            {declarations.length > 0 && (
+              <StatusNote tone="info" title={declarations.length === 1 ? "Fachunternehmererklärung zu dieser Rechnung" : `Fachunternehmererklärungen zu dieser Rechnung (${declarations.length})`}>
+                <ul className="flex flex-col gap-0.5">
+                  {declarations.map((declaration) => (
+                    <li key={declaration.id}>
+                      <Link href={`/fachunternehmer/${declaration.id}`} className="underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+                        {declaration.kommission || "Ohne Bauvorhaben"}, {formatDay(declaration.date, locale)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </StatusNote>
+            )}
+            {reverseChargeMismatch && selectedCustomer && (
+              <StatusNote
+                tone="attention"
+                title={`${isQuote ? "Dieses Angebot wird ohne Umsatzsteuer erstellt" : "Diese Rechnung wird ohne Umsatzsteuer gestellt"} (§ 13b UStG), der gewählte Kunde ist dafür nicht vorgemerkt.`}
+                action={<>
+                  <Button size="sm" onClick={() => setReverseCharge(false)}>Umsatzsteuer wieder berechnen</Button>
+                  <Button size="sm" variant="ghost" onClick={() => upsertCustomer(adapter, { ...selectedCustomer, reverseCharge: true })}>Kunde für § 13b vormerken</Button>
+                </>}
+              >
+                „Umsatzsteuer wieder berechnen“ setzt die Positionen auf ihre vorherigen Steuersätze zurück und entfernt den Hinweis auf § 13b. Trifft § 13b bei {selectedCustomer.name || "diesem Kunden"} zu, merken Sie den Kunden dafür vor.
+              </StatusNote>
+            )}
+            {/* „Rechnung stellen“ assigns the number, so a draft never lists it as missing. */}
+            {!isIssued && issueMissing.length > 0 && (!split ? (
+              // Narrow layout: one line with the links, the explanations stay out, so the inputs start sooner.
+              <StatusNote tone="attention" action={missingActions}>
+                <span className="font-medium">{issueMissing.length === 1 ? "Für eine vollständige Rechnung fehlt noch:" : `Für eine vollständige Rechnung fehlen noch ${issueMissing.length} Angaben:`}</span>{" "}
+                {missingLinks}
+              </StatusNote>
+            ) : (
+              <StatusNote
+                tone="attention"
+                title="Für eine vollständige Rechnung fehlt noch:"
+                action={missingActions}
+              >
+                <ul className="mt-1 flex flex-col gap-1">
+                  {issueMissing.map((entry) => (
+                    <li key={entry.key}>
+                      {entry.key === "sender"
+                        ? senderInSettings
+                          ? <button type="button" onClick={entry.onJump} className={NOTE_LINK}>{entry.label}</button>
+                          : <>{entry.label}: einmal in den <Link href="/settings" className={NOTE_LINK}>Einstellungen unter „Standard-Absender“</Link> eintragen, dann steht er auf jeder neuen Rechnung, oder <button type="button" onClick={entry.onJump} className={NOTE_LINK}>nur für diese Rechnung</button>.</>
+                        : entry.onJump
+                          ? <button type="button" onClick={entry.onJump} className={NOTE_LINK}>{entry.label}</button>
+                          : <>
+                            {entry.label}
+                            {!taxNumberInSettings && <>: einmal in den <Link href="/settings" className={NOTE_LINK}>Einstellungen unter „Steuer und Bankverbindung“</Link> eintragen oder nur für diese Rechnung im Bereich <button type="button" onClick={() => selectTab("einvoice")} className={NOTE_LINK}>E-Rechnung</button> unter „Ihre Angaben als Rechnungssteller“.</>}
+                          </>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2">Speichern und PDF sind weiterhin möglich.{missingDetails.some((entry) => entry.key === "serviceDate") ? " Steht der Leistungszeitraum bereits im Text der Rechnung, ist das Leistungsdatum nicht zusätzlich nötig." : ""}</p>
+              </StatusNote>
+            ))}
+            {!isQuote && invoice.layout.showFooter && lacksSellerDefaults(invoice, settings) && !(taxNumberMissing && taxNumberInSettings) && (
+              <StatusNote
+                tone="info"
+                title="Steuernummer oder Bankverbindung aus den Einstellungen fehlen auf dieser Rechnung."
+                action={<Button size="sm" onClick={() => applyDefaults("seller")}>{isIssued ? "Aus den Einstellungen übernehmen …" : "Aus den Einstellungen übernehmen"}</Button>}
+              >
+                Sie werden in der Fußzeile gedruckt und für die E-Rechnung verwendet.
+              </StatusNote>
+            )}
+            {creditNotes.length > 0 && (
+              <StatusNote tone="attention" title={`${t(language, "invoice.linkedCreditNotes")} (${creditNotes.length})`}>
+                <ul className="flex flex-col gap-0.5">
+                  {creditNotes.map((cn) => (
+                    <li key={cn.id}>
+                      <Link href={`/credit-notes/${cn.id}`} className="underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+                        {cn.creditNoteNumber || (de ? "Ohne Nummer" : "No number")}, {t(language, `creditNotes.${cn.type}`)}, {formatMoney(cn.amount, currency, locale)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </StatusNote>
+            )}
+          </div>
+
           <UnderlineTabs
             role="tablist"
             aria-label={isQuote ? "Bereiche des Angebots" : de ? "Bereiche der Rechnung" : "Invoice areas"}
@@ -691,7 +800,7 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
                     <ul className="mt-1 flex flex-col gap-1">
                       {editErrors.map((error, index) => (
                         <li key={index}>
-                          <button type="button" onClick={() => jumpTo(error.field)} className="rounded-sm text-left underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{error.message}</button>
+                          <button type="button" onClick={() => jumpTo(error.field)} className={NOTE_LINK}>{error.message}</button>
                         </li>
                       ))}
                     </ul>
@@ -715,7 +824,7 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
                     <Input value={invoice.recipient.salutation || ""} placeholder="z. B. Sehr geehrte Damen und Herren" onChange={(e) => save({ ...invoice, recipient: { ...invoice.recipient, salutation: e.target.value } })} />
                   </Field>
                   <Field label="Name" id={fieldId("recipient.name")} error={errorMap.buyer}>
-                    <Input value={invoice.recipient.name} onChange={(e) => { save({ ...invoice, recipient: { ...invoice.recipient, name: e.target.value } }); clearErrors((field) => field === "buyer"); }} />
+                    <Input value={invoice.recipient.name} onChange={(e) => save({ ...invoice, recipient: { ...invoice.recipient, name: e.target.value } })} />
                   </Field>
                   <Field label="Adresse" id={fieldId("recipient.address")}>
                     <Textarea rows={3} value={invoice.recipient.address} onChange={(e) => save({ ...invoice, recipient: { ...invoice.recipient, address: e.target.value } })} />
@@ -738,7 +847,6 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
                   errors={errorMap}
                   save={save}
                   onReverseCharge={setReverseCharge}
-                  clearErrors={clearErrors}
                 />
 
                 <FormSection id="positionen" title={de ? "Positionen" : "Line items"} description={de ? `Mengen und Preise mit Komma eingeben, z. B. 12,50. Überschriften gliedern längere ${isQuote ? "Angebote" : "Rechnungen"}.` : "Enter quantities and prices with a comma or dot. Headings structure longer invoices."} columns={1}>
@@ -775,7 +883,7 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
                 >
                   <div className="grid gap-4 @md:grid-cols-2">
                     <Field label="Name" id={fieldId("sender.name")} error={errorMap.seller} className="@md:col-span-2">
-                      <Input value={invoice.sender.name} onChange={(e) => { setSenderOpen(true); save({ ...invoice, sender: { ...invoice.sender, name: e.target.value } }); clearErrors((field) => field === "seller"); }} />
+                      <Input value={invoice.sender.name} onChange={(e) => { setSenderOpen(true); save({ ...invoice, sender: { ...invoice.sender, name: e.target.value } }); }} />
                     </Field>
                     <Field label="Adresse" id={fieldId("sender.address")}>
                       <Textarea rows={3} value={invoice.sender.address} onChange={(e) => save({ ...invoice, sender: { ...invoice.sender, address: e.target.value } })} />
@@ -817,7 +925,7 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
                   defaultEInvoice: invoice.reverseCharge ? { ...defaultEInvoice, taxCategory: undefined, taxExemptionReason: undefined } : defaultEInvoice,
                 }))}
                 errors={einvoiceErrors}
-                onErrors={(next) => setEinvoiceErrors((previous) => (previous.length === 0 && next.length === 0 ? previous : next))}
+                onCheck={setEinvoiceCheck}
                 onJump={jumpTo}
                 fieldId={fieldId}
                 editTabLabel={editTabLabel}
@@ -834,30 +942,69 @@ export function InvoiceEditorClient({ id, kind = "invoice" }: { id: string; kind
                 language={language}
                 locale={locale}
                 errors={errorMap}
-                save={(next) => { save(next); clearErrors((field) => field === "currency"); }}
+                save={save}
               />
             </div>
           </div>
         </div>
 
-        <section id="invoice-live-preview" aria-labelledby="invoice-preview-title" className={cn("invoice-preview-pane min-w-0 overflow-hidden rounded-card-sm shadow-medium bg-surface-muted", split && "sticky top-16 max-lg:top-26", !split && narrowView !== "preview" && "screen-hidden")}>
-          <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-rail px-3 py-2">
-            <h2 id="invoice-preview-title" className="font-sans text-base font-semibold tracking-snug text-ink">{de ? "Live-Vorschau" : "Live preview"}</h2>
-            <div role="group" aria-label={de ? "Vergrößerung der Vorschau" : "Preview zoom"} className="flex items-center gap-1">
-              <Button size="sm" variant="ghost" aria-label={de ? "Vorschau verkleinern" : "Zoom out"} disabled={previewScale <= ZOOM_STEPS[0]} onClick={zoomOut} className="w-8 px-0">−</Button>
-              <span className="w-11 text-center font-sans text-base text-ink-body tabular-nums" aria-label={de ? "Aktuelle Vergrößerung" : "Current zoom"}>{Math.round(previewScale * 100)}%</span>
-              <Button size="sm" variant="ghost" aria-label={de ? "Vorschau vergrößern" : "Zoom in"} disabled={previewScale >= ZOOM_STEPS[ZOOM_STEPS.length - 1]} onClick={zoomIn} className="w-8 px-0">+</Button>
-              <Button size="sm" aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>{de ? "Einpassen" : "Fit width"}</Button>
-            </div>
-          </div>
-          <div ref={previewFrame} tabIndex={0} role="region" aria-label={isQuote ? "Angebotsvorschau, scrollbar" : de ? "Rechnungsvorschau, scrollbar" : "Invoice preview, scrollable"} className="invoice-preview-frame max-h-[calc(100dvh-12rem)] min-w-0 overflow-auto overscroll-contain p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset lg:max-h-[calc(100dvh-9rem)]">
-            <div id="invoice-preview" style={{ zoom: previewScale }} className="print-area invoice-paper mx-auto w-[210mm] min-h-[297mm] bg-white p-[12mm]">
+        <DocumentPreview
+          id="invoice-live-preview"
+          frameRef={previewFrame}
+          documentLabel={isQuote ? "Angebot" : "Rechnung"}
+          active={split || narrowView === "preview"}
+          className={cn("invoice-preview-pane", split && "sticky top-[calc(var(--shell-header,3.5rem)+1rem)]", !split && narrowView !== "preview" && "screen-hidden")}
+        >
+          {({ scale, hidden }) => (
+            <div id="invoice-preview" style={{ zoom: scale }} className={cn("print-area invoice-paper mx-auto w-[210mm] min-h-[297mm] bg-white p-[12mm]", hidden && "screen-hidden")}>
               <InvoicePreview invoice={previewImmediate ? invoice : (deferredInvoice ?? invoice)} currency={currency} logoDataUrl={logoDataUrl} />
             </div>
-          </div>
-        </section>
+          )}
+        </DocumentPreview>
       </div>
 
+      <EditorDialog
+        open={!!issuePlan}
+        onClose={() => setIssuePlan(null)}
+        title="Rechnung jetzt stellen?"
+        description={issueDescription}
+        footer={<>
+          {issueMissing.length > 0
+            ? <Button onClick={completeFirst}>Erst ergänzen</Button>
+            : <Button onClick={() => setIssuePlan(null)}>{t(language, "common.cancel")}</Button>}
+          <Button variant="primary" onClick={() => { if (issuePlan) save((prev) => applyIssue(prev, issuePlan)); setIssuePlan(null); }}>Rechnung stellen</Button>
+        </>}
+      >
+        {issueMissing.length > 0 && (
+          // Before the customer has the document is the moment to complete it; issuing stays possible.
+          <StatusNote tone="attention" title={issueMissing.length === 1 ? "Eine Pflichtangabe fehlt noch (§ 14 UStG):" : `${issueMissing.length} Pflichtangaben fehlen noch (§ 14 UStG):`}>
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {issueMissing.map((entry) => <li key={entry.key}>{entry.label}</li>)}
+            </ul>
+            <p className="mt-2">Ergänzen Sie sie am besten jetzt. Später geändert, weicht die Rechnung von dem Dokument ab, das Ihr Kunde schon hat.</p>
+          </StatusNote>
+        )}
+      </EditorDialog>
+      <EditorDialog
+        open={correctionOpen}
+        onClose={() => setCorrectionOpen(false)}
+        title="Gestellte Rechnung korrigieren"
+        description="Die Rechnung bleibt, wie Ihr Kunde sie hat. Die Korrektur ist ein eigenes Dokument: Ein Storno hebt die Rechnung ganz auf, eine Gutschrift mindert ihren Betrag."
+        footer={<>
+          <Button variant="ghost" onClick={() => setCorrectionOpen(false)}>{t(language, "common.cancel")}</Button>
+          <Button onClick={() => { setCorrectionOpen(false); handleCreateCreditNote("gutschrift"); }}>Gutschrift erstellen</Button>
+          <Button onClick={() => { setCorrectionOpen(false); handleCreateCreditNote("storno"); }}>Storno erstellen</Button>
+        </>}
+      />
+      <ConfirmDialog
+        open={!!pendingDefaults}
+        onClose={() => setPendingDefaults(null)}
+        onConfirm={confirmDefaults}
+        title="Angaben aus den Einstellungen übernehmen?"
+        description={`Die Rechnung ist am ${formatDay(invoice.invoiceDate, locale)} gestellt. ${pendingDefaults === "sender" ? "Name und Anschrift des Absenders" : "Steuernummer und Bankverbindung"} kommen dann aus den heutigen Einstellungen, und die Rechnung weicht von dem Dokument ab, das Ihr Kunde schon hat.`}
+        confirmLabel="Übernehmen"
+        cancelLabel={t(language, "common.cancel")}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}

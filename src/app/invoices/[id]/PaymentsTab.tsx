@@ -15,7 +15,7 @@ import type { CreditNote, Invoice, Language, Payment } from "@/lib/domain";
 import { t } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
 import { addPaymentToInvoice, removePaymentFromInvoice } from "@/lib/storage/store";
-import { reminderTitle } from "@/lib/documents";
+import { nextReminderLevel, reminderTitle } from "@/lib/documents";
 import { LinkButton } from "@/components/ui/Button";
 import { formatDay } from "@/components/invoiceStatus";
 
@@ -175,7 +175,7 @@ export function PaymentsTab({
         <Section
           title="Zahlungserinnerungen und Mahnungen"
           summary="Ein Schreiben an den Kunden, wenn die Rechnung nach dem Zahlungsziel noch offen ist. Als PDF speichern oder als E-Mail vorbereiten."
-          actions={canRemind ? <LinkButton size="sm" href={`/invoices/${invoice.id}/reminder`}>{reminders.length ? "Nächstes Schreiben erstellen" : "Zahlungserinnerung schreiben"}</LinkButton> : undefined}
+          actions={canRemind ? <LinkButton size="sm" href={`/invoices/${invoice.id}/reminder`}>{`${reminderTitle(nextReminderLevel(invoice))} schreiben`}</LinkButton> : undefined}
         >
           {reminders.length > 0 ? (
             <Card>

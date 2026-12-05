@@ -173,6 +173,8 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
     held.current = held.current.filter((item) => item !== id);
     setAttachments((current) => current.filter((item) => item.id !== id));
     void mailApi()?.discardAttachments([id]);
+    // The pressed button leaves with its row: keep the keyboard in the attachment area instead of the dialog frame.
+    requestAnimationFrame(() => form.current?.querySelector<HTMLButtonElement>("[data-attach]")?.focus());
   };
 
   const send = async () => {
@@ -251,14 +253,14 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
               <span className={`font-sans text-base font-medium tracking-snug ${attachmentProblem ? "text-danger-ink" : "text-ink-secondary"}`}>
                 {attachments.length === 0 ? "Keine Anhänge" : `${attachments.length} ${attachments.length === 1 ? "Anhang" : "Anhänge"}, ${formatBytes(totalSize) || "0 KB"} von höchstens ${LIMIT_MB} MB`}
               </span>
-              <Button size="sm" loading={busy === "attach"} disabled={busy !== null || atFileLimit} aria-describedby={atFileLimit ? attachHint : undefined} onClick={() => { void attach(); }}>Datei anhängen</Button>
+              <Button data-attach size="sm" loading={busy === "attach"} disabled={busy !== null || atFileLimit} aria-describedby={atFileLimit ? attachHint : undefined} onClick={() => { void attach(); }}>Datei anhängen</Button>
             </div>
             {atFileLimit && !tooManyFiles && <p id={attachHint} className="font-sans text-base tracking-snug text-ink-muted">Mehr als {MAIL_MAX_ATTACHMENTS} Dateien lassen sich nicht an eine E-Mail anhängen. Für weitere Dateien schreiben Sie bitte eine zweite E-Mail.</p>}
             {attachmentProblem && <StatusNote tone="error" role="alert">{attachmentProblem}</StatusNote>}
             {attachments.length > 0 && (
-              <ul className="flex flex-col divide-y divide-line rounded-card-sm shadow-medium">
+              <ul aria-label="Anhänge" className="flex flex-col divide-y divide-line border-y border-line">
                 {attachments.map((item) => (
-                  <li key={item.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                  <li key={item.id} className="flex items-center justify-between gap-3 py-1.5">
                     <span className="min-w-0 break-words font-sans text-lg tracking-snug text-ink">{item.name} <span className="text-base text-ink-muted">{formatBytes(item.size)}</span></span>
                     <Button size="sm" variant="ghost" disabled={busy !== null} aria-label={`Anhang ${item.name} entfernen`} onClick={() => removeAttachment(item.id)}>Entfernen</Button>
                   </li>

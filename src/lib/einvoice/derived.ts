@@ -117,3 +117,45 @@ export function derivedPaymentTerms(invoice: Pick<Invoice, "dueDate" | "invoiceD
   const day = `${invoice.dueDate.slice(8, 10)}.${invoice.dueDate.slice(5, 7)}.${invoice.dueDate.slice(0, 4)}`;
   return invoice.dueDate === invoice.invoiceDate ? "Zahlbar sofort ohne Abzug." : `Zahlbar ohne Abzug bis ${day}.`;
 }
+
+/**
+ * The calendar days a payment-terms sentence names: "Zahlbar innerhalb von 30 Tagen." → 30. With several periods
+ * (cash discount) the longest counts; "sofort" without any period is 0. Undefined when the sentence names no period
+ * or counts business days, which cannot be compared with a due date.
+ */
+export function paymentTermDaysIn(sentence: string | undefined): number | undefined {
+  const value = filled(sentence);
+  if (/(?:werk|arbeits|bank)t[aä]g|business\s*days?/i.test(value)) return undefined;
+  const days = [...value.matchAll(/(?<!\d)(\d{1,3})\s*-?\s*(?:Kalender)?t[aä]g|(?<!\d)(\d{1,3})\s*(?:calendar\s*)?days?\b/gi)].map((match) => Number(match[1] ?? match[2]));
+  if (days.length) return Math.max(...days);
+  return /\bsofort\b|\bimmediately\b/i.test(value) ? 0 : undefined;
+}
+
+function calendarDay(value: string | undefined): number | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");
+  if (!match) return undefined;
+  const time = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return new Date(time).toISOString().slice(0, 10) === value ? time / 86_400_000 : undefined;
+}
+
+/**
+ * Entered payment terms (BT-20) that contradict the due date (BT-9): the sentence names a period that differs from
+ * the days between invoice date and due date, e.g. a remembered "14 Tage" after the payment term became 30 days.
+ */
+export function paymentTermsConflict(invoice: Pick<Invoice, "dueDate" | "invoiceDate" | "einvoice">): { stated: number; actual: number } | undefined {
+  const stated = paymentTermDaysIn(invoice.einvoice?.paymentTerms);
+  const from = calendarDay(invoice.invoiceDate), to = calendarDay(invoice.dueDate);
+  if (stated === undefined || from === undefined || to === undefined || to < from) return undefined;
+  const actual = to - from;
+  return stated === actual ? undefined : { stated, actual };
+}
+
+/**
+ * Payment terms as the E-Rechnung carries them: the entered sentence while it agrees with the due date, otherwise
+ * the sentence that follows from the due date. The stored sentence itself is never changed.
+ */
+export function effectivePaymentTerms(invoice: Pick<Invoice, "dueDate" | "invoiceDate" | "notesText" | "einvoice">): string {
+  const entered = filled(invoice.einvoice?.paymentTerms);
+  if (entered && !paymentTermsConflict(invoice)) return entered;
+  return derivedPaymentTerms(invoice) ?? "";
+}

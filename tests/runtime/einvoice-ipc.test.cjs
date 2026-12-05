@@ -161,3 +161,17 @@ test('E-invoice IPC prevents recipient/subject/filename headers from introducing
     assert.equal(r.prints, 0, 'validated E-invoice is never reprinted');
   }
 });
+test('e-invoice IPC passes the validator findings at their fields to the renderer (additive `errors`)', async t => {
+  const r = runtime(t), handler = r.handlers.get('export-einvoice');
+  const findings = [{ code: 'BR-DE-2', field: 'sellerContactPhone', message: 'Telefonnummer des Verkäufers fehlt.', rule: 'BR-DE-2' }];
+  const rejected = handler(r.event, payload);
+  r.workers[0].emit('message', { ok: false, error: 'Die E-Rechnung wurde nicht freigegeben.', errors: findings });
+  const reply = await rejected;
+  assert.equal(reply.ok, false);
+  assert.match(reply.error, /nicht freigegeben/);
+  assert.deepEqual(reply.errors, findings);
+  // Without findings the reply keeps the 1.4.x shape exactly.
+  const plain = handler(r.event, payload);
+  r.workers[1].emit('message', { ok: false, error: 'DEMO validation rejected' });
+  assert.deepEqual(Object.keys(await plain).sort(), ['error', 'ok']);
+});

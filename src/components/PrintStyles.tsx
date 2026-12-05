@@ -5,6 +5,15 @@ export function PrintStyles() {
   .no-print { display: none !important; }
   .print-only { display: block !important; }
   body { background: white !important; }
+  /* An open menu or dialog locks scrolling: a scrollbar-wide body margin, hidden overflow and a relative body
+     (react-remove-scroll-bar, injected later, hence the stronger selector). A PDF made meanwhile, from a menu item
+     or a preview update behind a dialog, must be laid out exactly like one from the toolbar. */
+  html body[data-scroll-locked] {
+    position: static !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
   /* Every screen layout shares this one document. Release all shell, grid,
      sticky and scroll ancestors, including a hidden narrow preview pane. */
   .app-frame, .app-main-column, .app-main, .app-page-wrapper,

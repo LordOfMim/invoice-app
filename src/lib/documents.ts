@@ -10,7 +10,7 @@ import type {
   PaymentReminder,
   Product,
 } from "@/lib/domain";
-import { computeCreditTotal, computeInvoicePayable, computeInvoiceTotals } from "@/lib/calc";
+import { CURRENT_CALC_VERSION, computeCreditTotal, computeInvoicePayable, computeInvoiceTotals } from "@/lib/calc";
 import { roundMoney } from "@/lib/money";
 import { addDays, todayLocalISO } from "@/lib/date";
 import { createInvoiceFromDefaults, dueDateFor, newId, remapLineIdKeys } from "@/lib/defaults";
@@ -435,6 +435,8 @@ export function invoiceFromQuote(quote: Invoice, settings: AppSettings, today = 
     attachments: [],
     creditNoteIds: [],
     reminders: undefined,
+    // The invoice is a new document: VAT per tax rate, also for a quote written before that existed.
+    calcVersion: CURRENT_CALC_VERSION,
     createdAt: nowIso,
     updatedAt: nowIso,
   }, settings);
@@ -497,6 +499,8 @@ export type DeclarationDefaults = {
   recipientAddress: string;
   kommission: string;
   signatureName: string;
+  /** The declaration text saved as standard; missing or empty: `DECLARATION_BODY_TEXT`. */
+  bodyText?: string;
 };
 
 /** One line for the small sender row above the address window. */
@@ -513,7 +517,7 @@ export function createDeclaration(defaults: DeclarationDefaults, today = todayLo
     recipientName: defaults.recipientName,
     recipientAddress: defaults.recipientAddress,
     kommission: defaults.kommission,
-    bodyText: DECLARATION_BODY_TEXT,
+    bodyText: defaults.bodyText?.trim() ? defaults.bodyText : DECLARATION_BODY_TEXT,
     signatureName: defaults.signatureName,
     createdAt: nowIso,
     updatedAt: nowIso,

@@ -1,6 +1,6 @@
 import type { IconSvgElement } from "@/components/platform/icon";
 import {
-  Analytics01Icon,
+  DashboardSquare01Icon,
   DatabaseExportIcon,
   FileExportIcon,
   NoteEditIcon,
@@ -18,10 +18,10 @@ import {
 import type { Language } from "@/lib/domain";
 
 /*
- * Navigation described once as data and rendered as the left sidebar (desktop) and the phone menu sheet. Groups are
- * ordered by how often the work happens: the daily work first, then further documents, insights and administration.
- * Every existing page has exactly one entry. Matching: longest prefix wins, so detail pages (/invoices/abc) mark
- * their list entry.
+ * Navigation described once as data and rendered as the left sidebar and the navigation sheet of narrow windows.
+ * Groups are ordered by how often the work happens: the overview („Was ist jetzt zu tun?“) and the daily work first,
+ * then further documents, then administration. Every existing page has exactly one entry. Matching: longest prefix
+ * wins, so detail pages (/invoices/abc) mark their list entry.
  */
 export type NavItem = {
   key: string;
@@ -41,6 +41,7 @@ export function navGroups(language: Language): readonly NavGroup[] {
     {
       key: "work",
       items: [
+        { key: "dashboard", href: "/dashboard", icon: DashboardSquare01Icon, label: text(language, "Übersicht", "Overview"), hint: text(language, "Was jetzt zu tun ist, offene Beträge und Auswertung", "What to do now, open amounts and insights") },
         { key: "invoices", href: "/invoices", icon: Invoice03Icon, label: text(language, "Rechnungen", "Invoices"), hint: text(language, "Alle Rechnungen suchen, öffnen und als PDF speichern", "Find, open and save invoices as PDF") },
         { key: "quotes", href: "/quotes", icon: NoteEditIcon, label: text(language, "Angebote", "Quotes"), hint: text(language, "Angebote und Kostenvoranschläge, mit einem Klick zur Rechnung", "Quotes and estimates, one click to an invoice") },
         { key: "customers", href: "/customers", icon: UserGroupIcon, label: text(language, "Kunden", "Customers"), hint: text(language, "Empfänger, die Sie in Rechnungen übernehmen", "Recipients you can fill into invoices") },
@@ -59,17 +60,10 @@ export function navGroups(language: Language): readonly NavGroup[] {
       ],
     },
     {
-      key: "insights",
-      label: text(language, "Überblick", "Overview"),
-      items: [
-        { key: "dashboard", href: "/dashboard", icon: Analytics01Icon, label: text(language, "Auswertung", "Insights"), hint: text(language, "Offene Beträge, Zahlungen und Fälligkeiten", "Open amounts, payments and due dates") },
-        { key: "export", href: "/export", icon: FileExportIcon, label: text(language, "Export für die Steuer", "Tax export"), hint: text(language, "Rechnungen eines Zeitraums als Liste und PDFs für den Steuerberater", "Invoices of a period as a list and PDFs for the tax advisor") },
-      ],
-    },
-    {
       key: "admin",
       label: text(language, "Verwaltung", "Administration"),
       items: [
+        { key: "export", href: "/export", icon: FileExportIcon, label: text(language, "Export für die Steuer", "Tax export"), hint: text(language, "Rechnungen eines Zeitraums als Liste und PDFs für den Steuerberater", "Invoices of a period as a list and PDFs for the tax advisor") },
         { key: "settings", href: "/settings", icon: Settings02Icon, label: text(language, "Einstellungen", "Settings"), hint: text(language, "Absender, Standardwerte, Logo und Sprache", "Sender, defaults, logo and language") },
         { key: "tags", href: "/tags", icon: Tag01Icon, label: text(language, "Schlagwörter", "Tags"), hint: text(language, "Rechnungen mit Farben ordnen", "Organise invoices with colours") },
         { key: "backup", href: "/backup", icon: DatabaseExportIcon, label: text(language, "Datensicherung", "Backup"), hint: text(language, "Daten sichern und wiederherstellen", "Back up and restore your data") },

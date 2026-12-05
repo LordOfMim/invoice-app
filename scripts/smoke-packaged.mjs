@@ -32,6 +32,8 @@ async function stop(child) {
 async function cleanup() { await Promise.all([...children].map(stop)); }
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { cleanup().finally(() => process.exit(1)); });
 
+// The encrypted SQLite storage (docs/storage-sqlite.md): every module the main process and its worker load.
+const SQLITE_MODULES = ['storage-client.cjs', 'storage-worker.cjs', 'sqlite-worker.cjs', 'sqlite-store.cjs', 'sqlite-schema.cjs', 'sqlite-crypto.cjs', 'sqlite-keys.cjs', 'sqlite-migration.cjs', 'sqlite-error-page.cjs', 'storage-validation.cjs', 'durable-store.cjs'];
 async function inspectApp(candidate) {
   let executable, resources;
   if (process.platform === 'darwin') { executable = path.join(candidate, 'Contents', 'MacOS', product); resources = path.join(candidate, 'Contents', 'Resources'); }
@@ -46,7 +48,8 @@ async function inspectApp(candidate) {
   try { manifest = JSON.parse(await fs.readFile(path.join(runtimeDir, 'manifest.json'), 'utf8')); } catch { return null; }
   if (manifest.platform !== process.platform || manifest.arch !== process.arch) return null;
   const appDir = path.join(resources, 'app');
-  for (const file of [path.join(appDir, 'electron/einvoice-worker.cjs'), path.join(appDir, 'node_modules/pdfkit/package.json'), path.join(runtimeDir, 'mustang.jar'), path.join(assetsDir, 'NotoSans-Regular.ttf'), path.join(assetsDir, 'NotoSans-Bold.ttf')]) {
+  const storageModules = SQLITE_MODULES.map(name => path.join(appDir, 'electron', name));
+  for (const file of [path.join(appDir, 'electron/einvoice-worker.cjs'), ...storageModules, path.join(appDir, 'node_modules/pdfkit/package.json'), path.join(appDir, 'node_modules/conf/package.json'), path.join(runtimeDir, 'mustang.jar'), path.join(assetsDir, 'NotoSans-Regular.ttf'), path.join(assetsDir, 'NotoSans-Bold.ttf')]) {
     if (!await exists(file)) throw new Error(`Packaged resource missing: ${file}`);
   }
   return { executable, resources, runtimeDir, assetsDir, appDir };
@@ -140,17 +143,22 @@ async function checkWeb(app) {
     console.log(`PASS packaged /invoices and CSS (${content.length} characters).`);
   } finally { await stop(child); }
 }
-async function checkStorage(app) {
-  await new Promise((resolve, reject) => {
-    execFile(app.executable, [path.join(root, 'tests/native/packaged-storage.cjs'), app.appDir], { env: childEnv, cwd: app.appDir, timeout: 60000, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`Packaged storage failed: ${stdout}\n${stderr}\n${error.message}`));
+function runPackagedNode(app, script, label, timeout = 60000) {
+  return new Promise((resolve, reject) => {
+    execFile(app.executable, [path.join(root, script), app.appDir], { env: childEnv, cwd: app.appDir, timeout, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) reject(new Error(`${label} failed: ${stdout}\n${stderr}\n${error.message}`));
       else { console.log(stdout.trim()); resolve(); }
     });
   });
 }
+// The bundled node:sqlite (STRICT, WAL, exclusive lock, VACUUM INTO) and the app's own encrypted store.
+async function checkSqliteRuntime(app) { await runPackagedNode(app, 'tests/native/sqlite-runtime.cjs', 'Packaged SQLite runtime'); }
+// Both storage engines on historical ciphertext: the legacy file and its migration into the SQLite database.
+async function checkStorage(app) { await runPackagedNode(app, 'tests/native/packaged-storage.cjs', 'Packaged storage', 120000); }
 try {
   const app = await findApp();
   console.log(`Packaged smoke: ${app.executable}`);
+  await checkSqliteRuntime(app);
   await checkStorage(app);
   await exportFixture(app, 'zugferd');
   await exportFixture(app, 'xrechnung');

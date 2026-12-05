@@ -6,7 +6,7 @@ import { cn } from "./lib/cn";
 import { Spinner } from "./spinner";
 
 /*
- * Palermo button: 8px radius, 13px medium label, 150ms. Primary is the near-black fill with white text, secondary a
+ * Palermo button: 8px radius, medium label, 150ms. Primary is the near-black fill with white text, secondary a
  * white control whose edge comes from the low shadow (no border), ghost a transparent control, quiet Palermo's
  * "subtle", danger the destructive fill. Heights: sm 24, md 28 (Palermo regular), lg 38 (Palermo large).
  */
@@ -61,6 +61,8 @@ export function Button({
   return (
     <Comp
       data-slot="button"
+      // Read by the shell: a visible filled action in the page turns the header's „Neue Rechnung“ secondary.
+      data-variant={variant ?? "secondary"}
       className={cn(buttonVariants({ variant, size }), className)}
       disabled={loading ? true : disabled}
       {...props}

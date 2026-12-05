@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { StatusNote } from "@/components/ui/Layout";
+import { OverflowMenu } from "@/components/ui/Menu";
 import { acceptMailList, formatBytes, formatMailDateTime, mailApi, personLabel, replyTarget, type MailBody, type MailSummary } from "@/lib/mail";
 import { cn } from "@/components/platform/lib/cn";
 
@@ -53,7 +53,10 @@ type Props = {
   onNotice: (notice: { tone: "ok" | "error"; text: string }) => void;
 };
 
-/** One message: who, when, the text and its attachments. Opening an unread message marks it as read. */
+/**
+ * One message: who, when, the text and its attachments. Opening an unread message marks it as read. Messages stand
+ * on hairlines in the reading column (no card); the one visible action is „Antworten“, the rare ones sit behind „…“.
+ */
 export function MessageView({ message, collapsible = false, defaultOpen = true, customer, replyCustomer, ownAddress = "", onReply, onDelete, onNotice }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const expanded = !collapsible || open;
@@ -112,7 +115,7 @@ export function MessageView({ message, collapsible = false, defaultOpen = true, 
   );
 
   return (
-    <article className={cn("flex min-w-0 flex-col gap-3 rounded-card-sm shadow-medium bg-surface p-4", own && "bg-surface-muted")} aria-label={`E-Mail von ${own ? "Ihnen" : personLabel(message.from)} vom ${formatMailDateTime(message.date)}`}>
+    <article className="flex min-w-0 flex-col gap-3 border-t border-line pt-4" aria-label={`E-Mail von ${own ? "Ihnen" : personLabel(message.from)} vom ${formatMailDateTime(message.date)}`}>
       {collapsible ? (
         <button type="button" aria-expanded={expanded} onClick={() => setOpen((value) => !value)} className="flex min-w-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{heading}</button>
       ) : heading}
@@ -133,9 +136,10 @@ export function MessageView({ message, collapsible = false, defaultOpen = true, 
                   <span className="font-sans text-base font-medium tracking-snug text-ink-secondary">{body.attachments.length === 1 ? "1 Anhang" : `${body.attachments.length} Anhänge`}</span>
                   <ul className="flex flex-wrap gap-2">
                     {body.attachments.map((item) => (
-                      <li key={item.index}>
-                        <Button size="sm" loading={saving === item.index} disabled={saving !== null} onClick={() => { void saveAttachment(item.index); }} title="Anhang speichern">
-                          {item.filename}{item.size > 0 && <span className="ml-1.5 font-normal text-ink-muted">{formatBytes(item.size)}</span>}
+                      <li key={item.index} className="min-w-0 max-w-full">
+                        {/* A long file name is shortened on screen; the full name stays in the button's name and tooltip. */}
+                        <Button size="sm" className="max-w-full" loading={saving === item.index} disabled={saving !== null} onClick={() => { void saveAttachment(item.index); }} title={`${item.filename} speichern`}>
+                          <span className="min-w-0 truncate">{item.filename}</span>{item.size > 0 && <span className="ml-1.5 shrink-0 font-normal text-ink-muted">{formatBytes(item.size)}</span>}
                         </Button>
                       </li>
                     ))}
@@ -145,11 +149,19 @@ export function MessageView({ message, collapsible = false, defaultOpen = true, 
               )}
             </>
           )}
-          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <Button size="sm" variant={own ? "secondary" : "primary"} disabled={!body && !error} onClick={() => onReply(message, body?.text ?? "")}>{own ? "Erneut schreiben" : "Antworten"}</Button>
-            {message.folder === "inbox" && message.seen && <Button size="sm" variant="ghost" onClick={() => { void toggleUnread(); }}>Als ungelesen markieren</Button>}
-            {linkedCustomer && <Link href={`/customers/${linkedCustomer.id}`} className="inline-flex min-h-8 items-center rounded-sm px-1 font-sans text-base font-medium tracking-snug text-ink-secondary underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">Kunde öffnen</Link>}
-            <Button size="sm" variant="ghost" className="ml-auto text-danger-ink" onClick={() => onDelete(message)}>Löschen</Button>
+          {/* Secondary, not filled: the page's one filled action is „Neue E-Mail“, and a conversation shows several messages. */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button size="sm" disabled={!body && !error} onClick={() => onReply(message, body?.text ?? "")}>{own ? "Erneut schreiben" : "Antworten"}</Button>
+            {linkedCustomer && <LinkButton size="sm" variant="ghost" href={`/customers/${linkedCustomer.id}`}>Kunde öffnen</LinkButton>}
+            <OverflowMenu
+              className="ml-auto size-8"
+              label={`Weitere Aktionen für die E-Mail von ${own ? "Ihnen" : personLabel(message.from)}`}
+              items={[
+                message.folder === "inbox" && message.seen && { label: "Als ungelesen markieren", onSelect: () => { void toggleUnread(); } },
+                message.folder === "inbox" && message.seen && { kind: "separator" },
+                { label: "E-Mail löschen …", tone: "danger", onSelect: () => onDelete(message) },
+              ]}
+            />
           </div>
         </>
       )}

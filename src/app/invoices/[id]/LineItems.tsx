@@ -81,7 +81,7 @@ const LineItemRow = memo(function LineItemRow({ item, index, count, texts, curre
         <span className="hidden w-7 shrink-0 pt-9 @lg:block font-mono text-sm font-medium tracking-loose text-ink-muted tabular-nums" aria-hidden>{String(index + 1).padStart(2, "0")}</span>
         <div className="grid min-w-0 flex-1 gap-3">
           {!isItem && <div><KindBadge>{typeLabel[itemType]}</KindBadge></div>}
-          <div className="grid gap-3 @lg:grid-cols-[7rem_minmax(0,1fr)]">
+          <div className="grid gap-3 @sm:grid-cols-[5.5rem_minmax(0,1fr)] @lg:grid-cols-[7rem_minmax(0,1fr)]">
             <Field label="Pos.-Nr." id={id("positionNumber")}>
               <Input
                 value={item.positionNumber || ""}
@@ -91,6 +91,9 @@ const LineItemRow = memo(function LineItemRow({ item, index, count, texts, curre
             </Field>
             <Field label={isItem ? texts.itemsDescriptionLabel || "Beschreibung" : typeLabel[itemType]} id={id("description")} error={errors[`lineItems.${index}.description`] ?? rowError}>
               <Textarea
+                // The field grows with its text at any column width (up to eight lines, then it scrolls); `rows` is
+                // the fallback for engines without field-sizing.
+                className={`[field-sizing:content] max-h-[13.125rem] ${isItem ? "min-h-[4.125rem]" : ""}`}
                 rows={Math.min(8, Math.max(isItem ? 2 : 1, Math.ceil((item.description?.length || 0) / 70)))}
                 value={item.description}
                 placeholder={itemType === "header" ? "z. B. Rückbau Klima" : itemType === "subheader" ? "z. B. Raum Düsseldorf" : "Was wurde geliefert oder geleistet?"}
@@ -99,7 +102,7 @@ const LineItemRow = memo(function LineItemRow({ item, index, count, texts, curre
             </Field>
           </div>
           {suggestions.length > 0 && (
-            <div role="group" aria-label="Passende Produkte und Leistungen" className="flex flex-wrap items-center gap-2 @lg:pl-[calc(7rem+0.75rem)]">
+            <div role="group" aria-label="Passende Produkte und Leistungen" className="flex flex-wrap items-center gap-2 @sm:pl-[calc(5.5rem+0.75rem)] @lg:pl-[calc(7rem+0.75rem)]">
               <span className="font-sans text-base tracking-snug text-ink-muted">Übernehmen:</span>
               {suggestions.map((product) => (
                 <Button
@@ -120,7 +123,7 @@ const LineItemRow = memo(function LineItemRow({ item, index, count, texts, curre
             </div>
           )}
           {isItem && (
-            <div className="grid grid-cols-1 gap-3 @xs:grid-cols-2 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 gap-3 @xs:grid-cols-2 @md:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.8fr)] @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1fr)]">
               <Field label={texts.itemsQuantityLabel || "Menge"} id={id("quantity")} error={errors[`lineItems.${index}.quantity`]}>
                 <DecimalInput value={item.quantity} onValueChange={(quantity) => onUpdate(item.id, (prev) => ({ ...prev, quantity: quantity ?? 0 }))} />
               </Field>
@@ -133,9 +136,10 @@ const LineItemRow = memo(function LineItemRow({ item, index, count, texts, curre
               <Field label={`${texts.itemsTaxRateLabel || "MwSt."} %`} id={id("taxRate")} error={errors[`lineItems.${index}.taxRate`]}>
                 <DecimalInput allowEmpty value={percentOf(item.taxRate)} onValueChange={(percent) => onUpdate(item.id, (prev) => ({ ...prev, taxRate: percent === undefined ? undefined : percent / 100 }))} />
               </Field>
-              <div className="flex min-w-0 flex-col gap-1.5 @xs:col-span-2 @2xl:col-span-1">
+              {/* Between 448 and 672 px the net amount is one line under the inputs instead of a fifth field. */}
+              <div className="flex min-w-0 flex-col gap-1.5 @xs:col-span-2 @md:col-span-4 @md:flex-row @md:items-baseline @md:justify-end @md:gap-3 @2xl:col-span-1 @2xl:flex-col @2xl:items-stretch @2xl:justify-start @2xl:gap-1.5">
                 <span className="font-sans text-base font-medium tracking-snug text-ink-secondary">Netto</span>
-                <span className="flex h-9.5 items-center justify-end rounded-md bg-surface-subtle px-3 touch:h-11 font-sans text-lg font-semibold tracking-snug text-ink tabular-nums">
+                <span className="flex h-9.5 items-center justify-end rounded-md bg-surface-subtle px-3 touch:h-11 @md:h-auto @md:bg-transparent @md:px-0 @2xl:h-9.5 @2xl:bg-surface-subtle @2xl:px-3 @2xl:touch:h-11 font-sans text-lg font-semibold tracking-snug text-ink tabular-nums">
                   {formatMoney(net, currency, locale)}
                 </span>
               </div>

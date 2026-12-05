@@ -28,6 +28,8 @@ const UI_SCALE_SCRIPT = `try{var s=localStorage.getItem("helferlein:ui-scale");i
 export const metadata: Metadata = {
   title: "Helferlein",
   description: "Lokale Rechnungen und geprüfte E-Rechnungsexporte",
+  // The app icon from public/, so the browser does not ask for a missing /favicon.ico.
+  icons: { icon: "/icon.png" },
 };
 
 export default function RootLayout({

@@ -85,7 +85,7 @@ export function ConfirmDialog({
       >
         <DialogHeader className="pr-14">
           <DialogTitle>{title}</DialogTitle>
-          {description ? <DialogDescription className="text-lg">{description}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}
+          {description ? <DialogDescription className="text-xl">{description}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}
         </DialogHeader>
         {variant === "danger" && warningLabel && (
           <DialogBody className="pb-2">

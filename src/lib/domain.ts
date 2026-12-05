@@ -402,6 +402,15 @@ export type Invoice = {
   convertedInvoiceId?: string;
   sourceQuoteId?: string;
 
+  // ── Optional field added in 1.5; older documents do not have it and keep their amounts ──
+
+  /**
+   * How the VAT is computed. Missing: per line, rounded and summed (every document created before 1.5).
+   * 2: per tax rate on the net sum of that rate (EN 16931), so the E-Rechnung agrees to the cent. Set once when a
+   * document is created and never changed afterwards. Versions up to 1.4 ignore the field and compute per line.
+   */
+  calcVersion?: number;
+
   createdAt: string; // ISO
   updatedAt: string; // ISO
 };
