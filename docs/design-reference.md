@@ -8,7 +8,7 @@ Rechnungs-App für einen kleinen Handwerksbetrieb; Schrift und Ziele sind deshal
 
 Alle Bausteine stehen in ihren Zuständen auf der **Musterseite `/styleguide`** (nur im Entwicklungsserver, nirgends
 verlinkt; der Produktionsbuild antwortet 404). `?daten=extrem` zeigt sie mit Extremdaten. Die Pilotseiten für die Muster
-sind `/dashboard` (Übersicht) und `/invoices` (Rechnungsliste).
+sind `/dashboard` (Start) und `/invoices` (Rechnungsliste).
 
 Die Gestaltung bis Version 1.4.1 (Palermo) steht in der Git-Historie dieser Datei. Die Token-**Namen** (`ink`,
 `surface`, `line` …) stammen von dort und bleiben, damit jede Seite ihre Klassen behält; Werte und Maße sind neu.
@@ -21,7 +21,8 @@ Die Gestaltung bis Version 1.4.1 (Palermo) steht in der Git-Historie dieser Date
 | Systemschrift auf dem Mac, Schriftgröße der App (`data-ui-scale`), Fokus, Druckfläche `.invoice-paper` | `src/app/globals.css` |
 | Grundbausteine (Button, Dialog, Sheet, Menü, Feld …) | `src/components/platform/*` |
 | App-Bausteine (Seite, Listen, Tabelle, Status, Formular, Zustände) | `src/components/ui/*` |
-| Rahmen: Seitenleiste, Kopfleiste, Navigation | `src/components/shell/*` |
+| Rahmen: Seitenleiste, Kopfleiste, Navigation (`nav.ts`), Schnellzugriff (`CommandPalette.tsx`, `search.ts`) | `src/components/shell/*` |
+| Regeln der Startseite und der Zahl neben „Start“ | `src/app/dashboard/worklist.ts` |
 | Wiederherstellung bei unlesbaren Daten, Speicherstand | `src/components/StorageBoundary.tsx`, `src/components/StorageStatus.tsx` |
 | Musterseite | `src/app/styleguide/*` |
 
@@ -29,13 +30,15 @@ Die Gestaltung bis Version 1.4.1 (Palermo) steht in der Git-Historie dieser Date
 
 | Teil | Maß und Regel |
 | --- | --- |
-| Seitenleiste | 256 px (`--shell-sidebar`), ab 960 px Fensterbreite (`shell:`), volle Höhe ab Fensteroberkante, `surface-rail`, Linie rechts. Oben das Logo (führt zur Übersicht), dann drei Gruppen: Arbeit („Übersicht, Rechnungen, Angebote, Kunden, E-Mail, Produkte und Leistungen“), „Weitere Dokumente“, „Verwaltung“. Unten die Erinnerung an die Datensicherung und der Speicherstand. Einträge 36 px, 15 px, gewählt `surface-selected`. |
-| Kopfleiste | 56 px (`--shell-header`), klebt oben, deckend weiß, Linie unten. Links der Ort (Eintrag der Seitenleiste, dahinter das Objekt über `usePageCrumb`), rechts **„Neue Rechnung“** auf jeder Seite. |
+| Seitenleiste | 256 px (`--shell-sidebar`), ab 960 px Fensterbreite (`shell:`), volle Höhe ab Fensteroberkante, `surface-rail`, Linie rechts. Oben das Logo (führt zu „Start“), dann die vier Arbeitsbereiche **Start** (mit leiser Zahl: was auf Sie wartet), **Belege**, **Kunden**, **E-Mail** (Zahl der ungelesenen als gefüllte Marke). Am Fuß, durch Abstand abgesetzt, die Gruppe **„Verwaltung“**: Produkte und Leistungen, Export für die Steuer, Datensicherung, Einstellungen; darunter die Erinnerung an die Datensicherung und der Speicherstand. Einträge 36 px, 15 px, gewählt `surface-selected`. Weitere Seiten eines Bereichs sind Reiter, nie weitere Einträge. Beschrieben einmal als Daten in `shell/nav.ts`. |
+| Bereichsreiter | Ein Bereich mit mehreren Seiten zeigt sie als Reiter mit eigener Adresse (`NavTabs`) direkt unter der Kopfleiste, auf jeder seiner Listenseiten: **Belege** = Rechnungen (`/invoices`), Angebote (`/quotes`), Gutschriften (`/credit-notes`), Serienrechnungen (`/recurring`), Erklärungen (`/fachunternehmer`); **Einstellungen** = Allgemein (`/settings`), Vorlagen (`/templates`), Schlagwörter (`/tags`). 48 px, Linie unten, kein Kleben. Detailseiten zeigen keine Reiter; der Eintrag ihres Bereichs bleibt markiert und der Pfad in der Kopfleiste führt zurück. Alle Adressen sind unverändert. |
+| Kopfleiste | 56 px (`--shell-header`), klebt oben, deckend weiß, Linie unten. Links der Ort: Bereich, Reiter (Liste), dahinter das Objekt über `usePageCrumb` („Belege / Angebote / AN-2026-015“; ein Bereich mit Reitern ist selbst kein Link). Rechts **„Suchen“** (sieht aus wie ein ruhiges Suchfeld mit Tastenhinweis, unter 1024 px nur die Lupe) und **„Neue Rechnung“** auf jeder Seite. |
+| Schnellzugriff | `⌘K` auf dem Mac, `Strg+K` sonst, oder „Suchen“: Dialog im oberen Drittel (640 px). Findet Belege nach Nummer, Kunde und Bauvorhaben, Kunden nach Namen, jede Seite der Navigation (auch über Alltagswörter: „Steuer“, „Backup“, „IBAN“) und die Aktionen Neue Rechnung, Neues Angebot, Neuer Kunde. Ohne Eingabe: Aktionen, zuletzt bearbeitete Belege, Seiten. Groß-/Kleinschreibung, Umlaute und ß zählen nicht. `↑`/`↓` wählen, `↵` öffnet, `Esc` schließt; der Fokus bleibt im Feld (ARIA-Combobox) und kehrt beim Schließen zum Auslöser zurück, nach einem Sprung auf den Inhalt. Öffnet nicht über einem anderen offenen Dialog. |
 | „Neue Rechnung“ | Fast schwarz, solange die Seite selbst keine gefüllte Aktion zeigt. Zeigt die Seite einen sichtbaren `variant="primary"`/`"dark"` (Attribut `data-variant`), setzt der Rahmen `data-page-primary` an `<html>` und der Knopf wird weiß (`globals.css`). So bleibt es bei einer Hauptaktion je Ansicht. Seiten bauen keinen eigenen „Neue Rechnung“-Knopf (Ausnahme: Leerzustand der Rechnungsliste). |
-| Großer Titel | Der Seitentitel (28/34) steht im Inhalt. Auf Listenseiten (Pfad = Eintrag der Seitenleiste) bleibt der Ort in der Kopfleiste unsichtbar, solange der Titel zu sehen ist, und blendet ein, sobald er unter der Kopfleiste verschwindet (Apple „Large Title“, nur `opacity`, 150 ms). |
+| Großer Titel | Der Seitentitel (28/34) steht im Inhalt. Auf Listenseiten (Pfad = Eintrag oder Reiter) bleibt ihr Name in der Kopfleiste unsichtbar, solange der Titel zu sehen ist, und blendet ein, sobald er unter der Kopfleiste verschwindet (Apple „Large Title“, nur `opacity`, 150 ms). |
 | Textkante | `--page-inline`: 32 px, unter 960 px 20 px. Inhalt beginnt 32 px unter der Kopfleiste. Listen, Tabellen und Kennzahlen sind bündige Bänder von der Linie der Seitenleiste bis zum Fensterrand; ihr Text steht auf der Textkante. |
 | Seitenbreite | `Page width="work"` (Standard, bis 1200 px: Listen, Übersichten, Einstellungen), `"narrow"` (880 px: Formulare), `"full"` (Arbeitsflächen mit Vorschau). Lesetext höchstens 736 px (`max-w-reading`). Die Seite steht links auf der Textkante. |
-| Unter 960 px | Menüknopf und Logo-Zeichen links in derselben Kopfleiste, Navigation als Blatt von links (320 px), Speicherstand als Punkt. Kein zweites Band. |
+| Unter 960 px | Menüknopf und Logo-Zeichen links in derselben Kopfleiste, Navigation als Blatt von links (320 px) mit derselben Ordnung (Arbeitsbereiche, die Reiter des aktuellen Bereichs eingerückt darunter, „Verwaltung“), Speicherstand als Punkt. Die Bereichsreiter bleiben unter der Kopfleiste. |
 | Fenster | Mindestfenster 1024 × 700 ohne waagrechtes Scrollen; geprüft bis 390 px Breite. Klebende Elemente einer Seite nutzen `top-[calc(var(--shell-header)+1rem)]`. |
 
 Erhalten bleiben für Druck und Editor: `app-frame`, `app-main-column`, `app-main`, `app-page-wrapper`, `#inhalt`, der
@@ -98,7 +101,8 @@ Status steht immer als Wort; die Farbe wiederholt nur, was das Wort sagt.
 | --- | --- | --- |
 | `Page`, `PageHeader`, `Section`, `SectionHeader` | `ui/Layout.tsx` | Seite = Kopf (Titel, ein Satz, Aktionen rechts, höchstens eine `primary`) und Abschnitte 40 px auseinander. `PageHeader variant="entity"` für ein Objekt. |
 | `KeyFigures` | `ui/Layout.tsx` | Kennzahlen als bündiges Band, keine Kacheln; Ton färbt die Zahl, `href` öffnet die Liste. |
-| `ListRows`, `ListRow` | `ui/List.tsx` | Arbeitslisten ohne Spaltenköpfe. Ganze Zeile ist ein Link und ein Tabstopp; höchstens eine kleine Aktion. Unter 640 px stehen Betrag und Status unter dem Titel. |
+| `ListRows`, `ListRow` | `ui/List.tsx` | Arbeitslisten ohne Spaltenköpfe. Ganze Zeile ist ein Link und ein Tabstopp; höchstens eine kleine Aktion. `cue` („Weiter ausfüllen →“) sagt, wohin die Zeile führt, wenn die Zeile selbst die Aktion ist; kein zweites Bedienelement. Unter 640 px stehen Betrag und Status unter dem Titel. |
+| `NavTabs`, `Kbd` | `ui/Tabs.tsx` | Seiten eines Bereichs als Reiter mit eigener Adresse (`nav`, `aria-current="page"`), Aussehen der Platform-`UnderlineTabs`; für Ansichten innerhalb einer Seite die `UnderlineTabs` mit Knöpfen. `Kbd`: Taste als ruhiger Hinweis. |
 | `DataTable`, `PrimaryCell`, `Pagination` | `ui/DataTable.tsx` | Tabelle als Band auf Haarlinien, Zeilen ≥ 64 px. `rowHref` macht die ganze Zeile klickbar (Zeiger), die erste Zelle trägt den Link für die Tastatur. `footer` für Summen. Unter 768 px Blöcke; `mobile: "hide"` / `"corner"` für kompakte Blöcke. |
 | `FilterChips`, `FilterBar`, `FilterControl`, `SearchInput` | `ui/FormLayout.tsx`, `ui/Input.tsx` | Status als Segmentsteuerung mit Zahlen, darunter Suche und Auswahlfelder; „Zurücksetzen“ nur bei aktivem Filter. |
 | `StatusPill`, `StatusDot`, `KindBadge`, `DashedBadge` | `ui/Status.tsx` | siehe Farbsprache; `appearance="dot"` für dichte Stellen. |
@@ -111,15 +115,37 @@ Status steht immer als Wort; die Farbe wiederholt nur, was das Wort sagt.
 
 ## Seitenmuster
 
-- **Übersicht** (`/dashboard`): Satz „N Punkte brauchen Ihre Aufmerksamkeit“, Kennzahlen-Band, „Zu tun“ (überfällig mit
-  Zahlungserinnerung, fällige Serienrechnungen, Abzüge prüfen, Entwürfe), „Demnächst“, „Zuletzt bearbeitet“, darunter die
-  Auswertung. Zahlen führen in die gefilterte Liste (`/invoices?status=overdue`).
+- **Start** (`/dashboard`, „Was ist als Nächstes dran?“): ein Satz, was wartet; **Weiterführen** (Rechnungs- und
+  Angebotsentwürfe, zuletzt bearbeitete oben, Empfänger oder „Ohne Empfänger“, Betrag, letzte Änderung, „Weiter
+  ausfüllen →“; der Platz für das Bereitschaftswort eines Entwurfs ist `draftReadiness` in `dashboard/worklist.ts`);
+  **Zahlungen und nächste Schritte** (überfällig mit dem nächsten fälligen Schreiben, geänderte Abzüge, angenommene
+  Angebote ohne Rechnung mit „In Rechnung umwandeln“, fällige Serienrechnungen; darunter leiser, was auf andere wartet:
+  fällig in 7 Tagen, anstehende Serienrechnungen); **Neu beginnen** („Neues Angebot“, Rechnung aus einem offenen
+  Angebot; die leere Rechnung ist „Neue Rechnung“ der Kopfleiste und steht nicht zweimal da); **Zahlen** (Kennzahlen-Band,
+  Link „Export für die Steuer“) und **Auswertung**. Jede Zeile sagt, warum sie da ist, und führt dorthin, wo es erledigt
+  wird. Vor der ersten Rechnung: erst Absender, dann erste Rechnung. Die Regeln (auch für die Zahl neben „Start“) stehen
+  in `worklist.ts`; die Zahl zählt nur, was auf Sie wartet (Entwürfe, überfällig, geänderte Abzüge, angenommene
+  Angebote, fällige Serienrechnungen). „Zuletzt bearbeitet“ steht im Schnellzugriff.
 - **Liste** (`/invoices`): Titel, ein Satz, Status-Segmente mit Zahlen, Suche, Zeitraum und Reihenfolge in einer Zeile,
   Tabelle mit ganzer Zeile als Link, Summe darunter. Der Status steht in der Adresse (`?status=`), damit „Zurück“ zur
   gleichen Liste führt.
 - **Formular**: `FormPage` (880 px) mit `FormSection`s, Karten nur um zusammengehörige Felder; alles speichert sofort.
 - **Objekt**: `PageHeader variant="entity"` mit Kürzel, Name und Status; Stammdaten als `KeyValueList leader`.
-- **Arbeitsfläche** (Rechnungseditor): `Page width="full"`, Eingaben und Vorschau nebeneinander.
+- **Rechnung ausfüllen** (`/invoices/<id>`, `/quotes/<id>`, `invoices/[id]/InvoiceWorkspace.tsx`): `Page width="full"`,
+  **ein** Formular in vier Aufgabenabschnitten untereinander – **Kunde**, **Leistungen** (Rechnungsdaten und
+  Positionen), **Zahlung** (bei gestellten Rechnungen mit den Zahlungseingängen; im Angebot „Hinweistext“),
+  **Fertigstellen** (Ausgabe, Ihre Angaben, zugeklappt „Gestaltung und Texte“) – und daneben das echte PDF, ab 880 px
+  Arbeitsfläche klebend rechts (Spalten 0,95 : 1,05, ab 1360 px Fensterbreite 1 : 1), darunter über „Vorschau“ in der
+  Leiste. Keine Registerkarten: was ein Abschnitt zeigt, blendet nie einen anderen aus. Unter der Kopfleiste klebt die
+  **Aufgabenleiste** (Höhe gemessen als `--task-bar`): Anker zu den Abschnitten (`aria-current="location"`, offene
+  Angaben als „1 offen“, in kurzer Leiste als Punkt; zu wenig Platz → waagrecht scrollen mit Randverlauf), das
+  Zustandswort („2 offen“/„Bereit für XRechnung“), das den **Überblick** aufklappt (offene Angaben springen zum Feld,
+  gewählte Ausgabe mit „ändern“), und die **eine Hauptaktion** („Rechnung stellen“, danach „<Ausgabe> speichern“).
+  Meldungen der Hauptaktion stehen als Status in der Leiste. Die E-Rechnung ist kein eigener Bereich: die Ausgabe (Nur
+  PDF, ZUGFeRD, XRechnung; Vorschlag aus Kundenprofil und Leitweg-ID) gehört zum Fertigstellen, Pflichtangaben und
+  Befunde des Prüfprogramms stehen am zuständigen Feld (`lib/einvoice/readiness.ts`), Sonderfelder wie die Leitweg-ID
+  erscheinen nur, wo sie gebraucht werden. Stellen fragt nach („Stellen und <Ausgabe> speichern“, „Nur stellen“).
+  Alte Sprungadressen (`#bearbeiten`, `#zahlungen`, `#e-rechnung`, `#gestaltung`, `#vorschau`) führen zum Abschnitt.
 
 ## Regeln
 
@@ -141,8 +167,9 @@ Status steht immer als Wort; die Farbe wiederholt nur, was das Wort sagt.
 4. **Feldkante.** Textfelder tragen `shadow-control` (Kante 10 %), damit sie als Feld erkennbar sind.
 5. **Großer Titel im Inhalt.** Overwatch setzt den Titel klein in die Kopfleiste. Helferlein zeigt ihn groß im Inhalt
    („größer“, klarer Einstieg) und den Ort in der Kopfleiste erst, wenn der Titel weggescrollt ist.
-6. **„Neue Rechnung“ statt „Neu“-Menü.** Es gibt eine Hauptaufgabe; sie steht direkt in der Kopfleiste. Keine Suche (⌘K)
-   und kein einklappbarer Rahmen, solange es keine Suche über alle Bereiche gibt.
+6. **„Neue Rechnung“ statt „Neu“-Menü.** Es gibt eine Hauptaufgabe; sie steht direkt in der Kopfleiste. Neues Angebot und
+   Neuer Kunde stehen im Schnellzugriff, auf Start und über ihren Listen. Die Suche über alle Bereiche ist der
+   Schnellzugriff (⌘K / Strg+K); kein einklappbarer Rahmen.
 7. **Anrede „Sie“.** Overwatch nutzt intern „du“; Helferlein spricht wie bisher mit „Sie“.
 8. **Karten.** Erlaubt für zusammengehörige Formularfelder und Summen (Overwatch: fast keine Karten).
 9. **Kein Dunkelmodus.** Helferlein hatte nie einen; es wird keiner erfunden. Die Tokens sind dafür vorbereitet
@@ -151,3 +178,12 @@ Status steht immer als Wort; die Farbe wiederholt nur, was das Wort sagt.
     `src/components/templates`) sind Kundendokumente und behalten ihre bisherige Schrift und Gestaltung.
 11. **Kopfleiste deckend.** Keine Unschärfe hinter der Kopfleiste (keine dauerhafte GPU-Last).
 12. **Rot für Löschen.** Rote Knöpfe `danger-solid` (5 : 1 mit weißer Schrift), nur im Löschdialog.
+
+## Tastenkürzel
+
+| Kürzel | Wirkung | Ort |
+| --- | --- | --- |
+| `⌘K` (Mac), `Strg+K` (sonst) | Schnellzugriff öffnen, noch einmal: schließen | überall außer über einem offenen Dialog (`shell/AppShell.tsx`) |
+| `↑` `↓`, `↵`, `Esc` | Treffer wählen, öffnen, Schnellzugriff schließen | im Schnellzugriff |
+| `⌘`/`Strg` `+` `−` `0` | Vorschau vergrößern, verkleinern, einpassen | PDF-Vorschau mit Fokus |
+| `⌘`/`Strg` `↵` | neue Position anfügen (`↵` im letzten Feld ebenso) | Positionen im Rechnungseditor |

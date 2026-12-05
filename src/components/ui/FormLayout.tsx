@@ -13,12 +13,12 @@ import { Button } from "./Button";
  * of the section itself (container query), so a form in the narrow half of the invoice split never squeezes three
  * date fields into one row. Children spanning the grid use `@md:col-span-2` / `@2xl:col-span-3`.
  */
-export function FormSection({ title, description, columns = 2, id, actions, className, children }: { title: ReactNode; description?: ReactNode; columns?: 1 | 2 | 3; id?: string; actions?: ReactNode; className?: string; children: ReactNode }) {
+export function FormSection({ title, description, columns = 2, id, actions, as: Heading = "h2", className, children }: { title: ReactNode; description?: ReactNode; columns?: 1 | 2 | 3; id?: string; actions?: ReactNode; as?: "h2" | "h3"; className?: string; children: ReactNode }) {
   return (
     <section className={cn("@container flex min-w-0 scroll-mt-24 flex-col gap-5", className)} aria-labelledby={id ? `${id}-title` : undefined} id={id}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 id={id ? `${id}-title` : undefined} tabIndex={id ? -1 : undefined} className="font-sans text-title font-semibold tracking-title text-ink outline-none">{title}</h2>
+          <Heading id={id ? `${id}-title` : undefined} tabIndex={id ? -1 : undefined} className={cn("font-sans font-semibold text-ink outline-none", Heading === "h3" ? "text-2xl tracking-snug" : "text-title tracking-title")}>{title}</Heading>
           {description && <p className="max-w-reading font-sans text-lg text-ink-muted">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

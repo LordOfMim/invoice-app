@@ -4,7 +4,7 @@ import { cn } from "@/components/platform/lib/cn";
 /*
  * The user's supplied Helferlein logo, served byte-for-byte from `public/branding/helferlein-logo.png`. The PNG has a
  * wide transparent canvas (1672×941), so each SVG viewport only crops the rendering to the visible artwork: the full
- * wordmark, or with `mark` the H mark alone (narrow header). The link leads to the overview and carries the
+ * wordmark, or with `mark` the H mark alone (narrow header). The link leads to the start page and carries the
  * accessible name; the artwork is decorative.
  */
 
@@ -22,7 +22,7 @@ export function HelferleinLogoLink({ className, mark = false }: { className?: st
   return (
     <Link
       href="/dashboard"
-      aria-label="Helferlein, zur Übersicht"
+      aria-label="Helferlein, zum Start"
       className={cn("inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50", className)}
     >
       {mark

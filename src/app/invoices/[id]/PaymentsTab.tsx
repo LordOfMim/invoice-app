@@ -36,12 +36,15 @@ export function PaymentsTab({
   locale,
   language,
   canRemind = false,
+  headingLevel = 2,
   save,
   onTogglePaid,
   onCreateCreditNote,
 }: {
   /** The invoice is issued, past its due date and still has an open amount, so a reminder can be written. */
   canRemind?: boolean;
+  /** Heading level of its sections (h3 inside the payment group of the invoice form). */
+  headingLevel?: 2 | 3;
   invoice: Invoice;
   balance: InvoiceBalance;
   status: { tone: Tone; label: string };
@@ -54,6 +57,7 @@ export function PaymentsTab({
   onCreateCreditNote: (type: "storno" | "gutschrift") => void;
 }) {
   const de = language === "de";
+  const as = headingLevel === 3 ? "h3" : "h2";
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayLocalISO());
   const [method, setMethod] = useState("bank_transfer");
@@ -97,6 +101,7 @@ export function PaymentsTab({
   return (
     <FormPage>
       <Section
+        as={as}
         title={de ? "Zahlungsstand" : "Payment status"}
         summary={de ? "Gutschriften und erfasste Zahlungen werden vom Rechnungsbetrag abgezogen." : "Credit notes and recorded payments are deducted from the invoice amount."}
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
@@ -124,7 +129,7 @@ export function PaymentsTab({
       </Section>
 
       {payments.length > 0 && (
-        <Section title={t(language, "invoices.paymentHistory")}>
+        <Section as={as} title={t(language, "invoices.paymentHistory")}>
           <Card>
             {payments.map((payment) => {
               const when = formatDay(payment.date, locale);
@@ -149,7 +154,7 @@ export function PaymentsTab({
       )}
 
       {!balance.isFullyPaid && (
-        <FormSection id="zahlung-erfassen" title={t(language, "invoices.addPayment")} description={de ? "Für Teilzahlungen oder den vollständigen Zahlungseingang." : "For partial or full payments."}>
+        <FormSection id="zahlung-erfassen" as={as} title={t(language, "invoices.addPayment")} description={de ? "Für Teilzahlungen oder den vollständigen Zahlungseingang." : "For partial or full payments."}>
           <Field label={t(language, "invoices.paymentAmount")} id={PAYMENT_AMOUNT_ID} error={amountError || undefined} hint={de ? `Offen: ${formatMoney(balance.remainingAmount, currency, locale)}` : `Open: ${formatMoney(balance.remainingAmount, currency, locale)}`}>
             <Input inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setAmountError(""); setRecorded(""); }} placeholder={formatMoney(balance.remainingAmount, currency, locale)} />
           </Field>
@@ -173,6 +178,7 @@ export function PaymentsTab({
 
       {(canRemind || reminders.length > 0) && (
         <Section
+          as={as}
           title="Zahlungserinnerungen und Mahnungen"
           summary="Ein Schreiben an den Kunden, wenn die Rechnung nach dem Zahlungsziel noch offen ist. Als PDF speichern oder als E-Mail vorbereiten."
           actions={canRemind ? <LinkButton size="sm" href={`/invoices/${invoice.id}/reminder`}>{`${reminderTitle(nextReminderLevel(invoice))} schreiben`}</LinkButton> : undefined}
@@ -203,6 +209,7 @@ export function PaymentsTab({
       )}
 
       <Section
+        as={as}
         title={de ? "Korrekturen" : "Corrections"}
         summary={de ? "Ein Storno hebt die Rechnung auf, eine Gutschrift mindert den Betrag. Beide werden als eigenes Dokument angelegt." : "A cancellation voids the invoice, a credit note reduces it. Both are created as separate documents."}
         actions={<>

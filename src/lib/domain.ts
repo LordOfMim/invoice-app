@@ -290,6 +290,8 @@ export type EInvoiceDetails = {
   taxExemptionReason?: string;
   taxCategory?: "S" | "Z" | "E" | "AE" | "K" | "G" | "O";
   unitCodes?: Record<string, string>; // item id -> UNECE Rec20 code, e.g. C62/HUR
+  /** Output chosen for this invoice when it is finished (since 1.5). Missing: suggested from the data (Leitweg-ID → XRechnung, otherwise ZUGFeRD). */
+  output?: "zugferd" | "xrechnung" | "pdf";
 };
 
 /** "advance" = Abschlagsrechnung, "final" = Schlussrechnung that deducts earlier advance invoices. */

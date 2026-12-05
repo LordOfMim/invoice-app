@@ -1,17 +1,5 @@
-/**
- * Areas of the input column; the hash keeps the open area across reloads. The preview is not an area: it stands
- * next to the inputs (or behind the Eingaben/Vorschau switch when the window is narrow, hash #vorschau).
- */
-export type EditorTab = "edit" | "payments" | "einvoice" | "extras";
-
+/** The narrow workspace shows the preview instead of the inputs while the hash is #vorschau. */
 export const PREVIEW_HASH = "vorschau";
-
-export const tabHash: Record<EditorTab, string> = {
-  edit: "bearbeiten",
-  payments: "zahlungen",
-  einvoice: "e-rechnung",
-  extras: "gestaltung",
-};
 
 /** DOM id of the control behind a validation field key such as `lineItems.2.quantity`. */
 export function fieldId(field: string) {
@@ -19,19 +7,10 @@ export function fieldId(field: string) {
 }
 
 /**
- * Where a field reported by the E-Rechnung check lives, so a message can lead straight to the control with all
- * inputs kept. Keys come from `prepareEInvoice` in `src/lib/einvoice`.
+ * Scroll margin of every jump target in the input mask. While the task bar is on the page, the page's scroll padding
+ * already stops jumps below the top bar and the task bar, including a message in the bar, plus air
+ * (`html:has(.invoice-task-bar)` in platform-theme.css, both heights measured into CSS variables). A margin of the
+ * target would add to it and land the area one bar height too low, so the anchors marked the area above it; the
+ * margin of the shared section blocks (`scroll-mt-24`) is therefore cancelled here.
  */
-export function errorTarget(field: string): { tab: EditorTab; id: string; sender?: boolean } {
-  if (field === "seller") return { tab: "edit", id: fieldId("sender.name"), sender: true };
-  if (field === "buyer") return { tab: "edit", id: fieldId("recipient.name") };
-  if (field === "invoiceNumber" || field === "invoiceDate" || field === "dueDate") return { tab: "edit", id: fieldId(field) };
-  if (field === "currency") return { tab: "extras", id: fieldId("currency") };
-  if (field === "lineItems") return { tab: "edit", id: "positionen-title" };
-  if (field.startsWith("lineItems.")) {
-    const [, index, prop] = field.split(".");
-    return { tab: "edit", id: fieldId(`lineItems.${index}.${prop ?? "description"}`) };
-  }
-  if (field.startsWith("einvoice.")) return { tab: "einvoice", id: fieldId(field) };
-  return { tab: "einvoice", id: "einvoice-messages" };
-}
+export const JUMP_MARGIN = "scroll-mt-0";

@@ -4,12 +4,12 @@ import { roundMoney } from "../money";
 import { effectiveParty, effectivePaymentTerms, unitCodeFor } from "./derived";
 import { taxExemptionFor } from "./taxExemption";
 
-export { derivedPaymentTerms, effectiveParty, effectivePaymentTerms, firstEmail, firstPhone, paymentTermDaysIn, paymentTermsConflict, splitPostalAddress, unitCodeFor } from "./derived";
+export { buyerEmailSource, derivedPaymentTerms, effectiveParty, effectivePaymentTerms, firstEmail, firstPhone, paymentTermDaysIn, paymentTermsConflict, splitPostalAddress, unitCodeFor, withContact } from "./derived";
 export { suggestedExemptionReason, TAX_EXEMPTIONS, taxExemptionFor, type TaxCategory, type TaxExemption } from "./taxExemption";
 
 export type EInvoiceFormat = "xrechnung" | "zugferd";
 /**
- * One finding of the E-Rechnung check. `field` names the control (see `errorTarget` in the editor), `message` is a
+ * One finding of the E-Rechnung check. `field` names the control (see `areaOf`/`controlFor` in `readiness.ts`), `message` is a
  * German sentence. Findings of the pinned validator also carry the rule (e.g. BR-IC-12) and, as `detail`, the
  * validator's own wording for "technical details".
  */

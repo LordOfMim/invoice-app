@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckmarkCircle02Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
+import { ArrowRight02Icon, CheckmarkCircle02Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@/components/platform/icon";
 import { usePageCrumb } from "@/components/shell/AppShell";
 import { Button, IconButton, LinkButton } from "@/components/ui/Button";
@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { DecimalInput } from "@/components/ui/DecimalInput";
 import { DataTable, Pagination, PrimaryCell, type DataTableColumn } from "@/components/ui/DataTable";
 import { ListRow, ListRows } from "@/components/ui/List";
+import { Kbd, NavTabs } from "@/components/ui/Tabs";
 import { FilterBar, FilterChips, FilterControl, FormSection } from "@/components/ui/FormLayout";
 import { Card, CardZone, EmptyState, ErrorState, KeyFigures, KeyValueList, LoadingState, Page, PageHeader, Section, StatusNote, TextLink } from "@/components/ui/Layout";
 import { OverflowMenu } from "@/components/ui/Menu";
@@ -63,6 +64,7 @@ const SECTIONS = [
   ["grundlagen", "Farben und Schrift"],
   ["kennzahlen", "Kennzahlen"],
   ["arbeitsliste", "Arbeitsliste"],
+  ["navigation", "Navigation"],
   ["tabelle", "Tabelle"],
   ["status", "Status"],
   ["knoepfe", "Knöpfe und Menüs"],
@@ -230,6 +232,46 @@ export function StyleguideContent() {
             ))}
           </ListRows>
         ) : null}
+        <ListRows label="Weiterführen">
+          {invoices.filter((row) => row.status.tone === "muted").slice(0, 2).map((row) => (
+            <ListRow
+              key={`draft-${row.id}`}
+              href={`#${row.id}`}
+              lead={<StatusDot tone="muted" />}
+              title={row.customer || "Ohne Empfänger"}
+              sub={`Rechnungsentwurf, zuletzt bearbeitet am ${row.date}`}
+              value={money(row.total)}
+              status={<StatusPill tone="muted">Entwurf</StatusPill>}
+              // `cue`: says where the row leads when the row itself is the action; no second control.
+              cue={<>Weiter ausfüllen<HugeiconsIcon icon={ArrowRight02Icon} size={12} /></>}
+            />
+          ))}
+        </ListRows>
+      </Section>
+
+      <Section headingId="navigation" title="Navigation" summary="Seiten eines Bereichs als Reiter mit eigener Adresse (NavTabs), direkt unter der Kopfleiste; der aktuelle Reiter trägt aria-current. Tastenkürzel als ruhiger Hinweis (Kbd).">
+        <NavTabs
+          label="Belege (Beispiel)"
+          current="angebote"
+          items={(extreme
+            ? [
+              { key: "rechnungen", label: "Rechnungen und Abschlagsrechnungen aller Bauvorhaben", count: 9999 },
+              { key: "angebote", label: "Angebote", count: 0 },
+              { key: "gutschriften", label: "Gutschriften und Stornos" },
+              { key: "serien", label: "Serienrechnungen" },
+              { key: "erklaerungen", label: "Fachunternehmer\u00ADerklärungen" },
+            ]
+            : [
+              { key: "rechnungen", label: "Rechnungen" },
+              { key: "angebote", label: "Angebote" },
+              { key: "gutschriften", label: "Gutschriften", title: "Gutschriften und Stornos" },
+              { key: "serien", label: "Serienrechnungen", title: "Wiederkehrende Rechnungen" },
+              { key: "erklaerungen", label: "Erklärungen", title: "Fachunternehmererklärungen" },
+            ]).map((item) => ({ ...item, href: `#navigation-${item.key}` }))}
+        />
+        <p className="max-w-reading font-sans text-lg text-ink-body">
+          Schnellzugriff: <Kbd>⌘K</Kbd> auf dem Mac, <Kbd>Strg K</Kbd> sonst, oder „Suchen“ in der Kopfleiste. Findet Belege nach Nummer, Kunde oder Bauvorhaben, Kunden nach Namen, jede Seite und die Aktionen Neue Rechnung, Neues Angebot, Neuer Kunde. <Kbd>↑</Kbd> <Kbd>↓</Kbd> wählen, <Kbd>↵</Kbd> öffnet, <Kbd>Esc</Kbd> schließt.
+        </p>
       </Section>
 
       <Section headingId="tabelle" title="Tabelle" summary="DataTable: ganze Zeile öffnet die Rechnung, Summe darunter, seltene Aktionen hinter „…“. Unter 768 px kompakte Blöcke.">

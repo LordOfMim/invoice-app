@@ -29,8 +29,13 @@ export function planIssue(invoice: Pick<Invoice, "id" | "invoiceDate" | "dueDate
   };
 }
 
-/** Applies a confirmed plan. An invoice that got a number in the meantime stays as it is. */
-export function applyIssue(invoice: Invoice, plan: IssuePlan): Invoice {
+/**
+ * Applies a confirmed plan. The output the invoice is issued in (ordinary PDF, ZUGFeRD, XRechnung) is kept with it
+ * (an optional, additive field), so reopening it later never decides anew from changed customer data. An invoice
+ * that got a number in the meantime stays as it is.
+ */
+export function applyIssue(invoice: Invoice, plan: IssuePlan, output?: NonNullable<Invoice["einvoice"]>["output"]): Invoice {
   if (invoice.invoiceNumber.trim()) return invoice;
-  return { ...invoice, invoiceNumber: plan.invoiceNumber, invoiceDate: plan.invoiceDate, dueDate: plan.dueDate };
+  const issued = { ...invoice, invoiceNumber: plan.invoiceNumber, invoiceDate: plan.invoiceDate, dueDate: plan.dueDate };
+  return output && invoice.einvoice?.output !== output ? { ...issued, einvoice: { ...(invoice.einvoice ?? {}), output } } : issued;
 }

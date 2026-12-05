@@ -1,4 +1,4 @@
-import { InvoiceEditorClient } from "./InvoiceEditorClient";
+import { InvoiceWorkspace } from "./InvoiceWorkspace";
 
 export default async function InvoiceEditorPage({
   params,
@@ -6,6 +6,7 @@ export default async function InvoiceEditorPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <InvoiceEditorClient id={id} />;
+  // A new document is a new workspace: messages, findings and touched fields never carry over from the previous one.
+  return <InvoiceWorkspace key={id} id={id} />;
 }
 

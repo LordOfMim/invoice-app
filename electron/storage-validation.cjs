@@ -45,6 +45,7 @@ const validEInvoice = recordGuard({
   paymentTerms: stringValue, serviceDate: stringValue, taxExemptionReason: stringValue,
   taxCategory: choices("S", "Z", "E", "AE", "K", "G", "O"),
   unitCodes: (codes) => isRecord(codes) && Object.values(codes).every(stringValue),
+  output: choices("zugferd", "xrechnung", "pdf"),
 });
 function validRecords(value, guard) {
   if (!Array.isArray(value))

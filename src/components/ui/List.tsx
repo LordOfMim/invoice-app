@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { cn } from "@/components/platform/lib/cn";
 
 /*
- * Rows for work lists that are not tables (the overview's „Zu tun“, „Demnächst“, „Zuletzt bearbeitet“): large rows on
- * hairlines, flush on the page (bleeding into the page padding like DataTable, text on the text edge). The main
+ * Rows for work lists that are not tables (the start page's „Weiterführen“, „Zahlungen und nächste Schritte“): large
+ * rows on hairlines, flush on the page (bleeding into the page padding like DataTable, text on the text edge). The main
  * information stands left (title 17px medium, one quiet line below), amount and status right, an optional small
  * action last. The title is the row's one link and is stretched over the whole row, so the row is one pointer target
  * and one tab stop; the action button stays on top and keeps working.
@@ -34,10 +34,15 @@ export type ListRowProps = {
   status?: ReactNode;
   /** Small trailing action (Button size sm / LinkButton size sm). */
   action?: ReactNode;
+  /**
+   * Quiet word in the action slot that says where the row leads („Weiter ausfüllen →“) when the row link itself is the
+   * action. Not a second control: it is not focusable, a click on it is a click on the row.
+   */
+  cue?: ReactNode;
   className?: string;
 };
 
-export function ListRow({ title, href, sub, lead, value, status, action, className }: ListRowProps) {
+export function ListRow({ title, href, sub, lead, value, status, action, cue, className }: ListRowProps) {
   return (
     <li
       className={cn(
@@ -71,6 +76,8 @@ export function ListRow({ title, href, sub, lead, value, status, action, classNa
       )}
       {action
         ? <div data-row-action="" className="relative z-1 flex shrink-0 items-center justify-end gap-2 max-sm:w-full sm:min-w-44">{action}</div>
+        : cue
+        ? <div data-row-action="" aria-hidden className="pointer-events-none flex shrink-0 items-center justify-end gap-1.5 font-sans text-base font-medium whitespace-nowrap text-link max-sm:hidden sm:min-w-44">{cue}</div>
         // Reserved, empty slot: only while another row of the same list shows an action (not on phones).
         : <div aria-hidden className="hidden shrink-0 sm:min-w-44 sm:group-has-[[data-row-action]]/rows:block" />}
     </li>

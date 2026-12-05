@@ -20,6 +20,8 @@ import { editDocumentDate, type DateEdit } from "./documentDate";
 import { fieldId } from "./fields";
 
 type Props = {
+  /** Heading level of the section (h3 inside a task group of the invoice form). */
+  headingLevel?: 2 | 3;
   invoice: Invoice;
   kind: "invoice" | "quote";
   /** Documents of the same collection: number suggestion and duplicate check stay within invoices or within quotes. */
@@ -45,7 +47,7 @@ const KIND_LABEL: Record<InvoiceKind, string> = { standard: "Rechnung", advance:
  * invoice and the reverse-charge switch. A final invoice lists the advance invoices it deducts right here, because
  * they decide the amount the customer still has to pay.
  */
-export function DocumentDetails({ invoice, kind, documents, invoices, creditNotes, currency, locale, de, errors, save, onReverseCharge }: Props) {
+export function DocumentDetails({ invoice, kind, documents, invoices, creditNotes, currency, locale, de, errors, save, onReverseCharge, headingLevel = 2 }: Props) {
   const isQuote = kind === "quote";
   const noun = isQuote ? "Angebot" : "Rechnung";
   // The document date edit in progress: the due date keeps the distance it had when the edit began (editDocumentDate).
@@ -113,6 +115,7 @@ export function DocumentDetails({ invoice, kind, documents, invoices, creditNote
   return (
     <FormSection
       id="rechnungsdaten"
+      as={headingLevel === 3 ? "h3" : "h2"}
       title={isQuote ? "Angebotsdaten" : (de ? "Rechnungsdaten" : "Invoice details")}
       description={isQuote ? "Nummer, Datum und wie lange das Angebot gilt." : (de ? "Nummer, Datum, Zahlungsziel und Bauvorhaben." : "Number, dates and project.")}
       columns={3}
@@ -164,6 +167,7 @@ export function DocumentDetails({ invoice, kind, documents, invoices, creditNote
         <Field
           label={invoice.texts.serviceDateLabel?.trim() || "Leistungsdatum"}
           id={fieldId("einvoice.serviceDate.edit")}
+          error={errors["einvoice.serviceDate"]}
           hint="Tag der Lieferung oder der Fertigstellung der Arbeiten."
         >
           <Input

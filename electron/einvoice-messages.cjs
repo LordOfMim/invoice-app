@@ -1,7 +1,7 @@
 'use strict';
 // Words the findings of the pinned validators (Mustang/veraPDF, KoSIT) as German sentences at the field they concern:
-// { code, field, message, rule?, detail? }. `field` uses the editor's keys (see errorTarget in
-// src/app/invoices/[id]/fields.ts; "" means the general message area of the E-Rechnung tab). The release decision
+// { code, field, message, rule?, detail? }. `field` uses the editor's keys (see areaOf/controlFor in
+// src/lib/einvoice/readiness.ts; "" means a general message shown with the workspace's main action). The release decision
 // stays with the validators: this file only explains a failure, it never turns one into a success.
 
 const SELLER = 'Rechnungssteller', BUYER = 'Rechnungsempfänger';
@@ -9,7 +9,7 @@ const DETAIL_LIMIT = 600;
 
 const PDF_GENERAL = { code: 'PDF_NOT_ARCHIVABLE', field: '', message: 'Das PDF dieser Rechnung erfüllt die Archivvorgaben (PDF/A-3) der E-Rechnung nicht. Bitte die Rechnung als gewöhnliches PDF versenden.' };
 const UNKNOWN = { code: 'VALIDATION_FAILED', field: '', message: 'Die Prüfung hat diese E-Rechnung nicht freigegeben. Die technischen Einzelheiten nennen den Grund. Als gewöhnliches PDF lässt sich die Rechnung weiter versenden.' };
-const KOSIT_GENERAL = { code: 'KOSIT_FAILED', field: '', message: 'Die XRechnung-Prüfung (KoSIT) hat die Datei nicht freigegeben. Bitte im Reiter E-Rechnung Kontaktperson, Telefon, E-Mail, Bankverbindung und Käuferreferenz (Leitweg-ID) prüfen.' };
+const KOSIT_GENERAL = { code: 'KOSIT_FAILED', field: '', message: 'Die XRechnung-Prüfung (KoSIT) hat die Datei nicht freigegeben. Bitte unter „Ihre Angaben“ Kontaktperson, Telefon und E-Mail, unter „Zahlung“ die Bankverbindung und beim Kunden die Käuferreferenz (Leitweg-ID) prüfen.' };
 const REASON_MISSING = { code: 'TAX_EXEMPTION_REASON_MISSING', field: 'einvoice.taxExemptionReason', message: 'Bitte eintragen, warum keine Umsatzsteuer berechnet wird.' };
 const CATEGORY_MIX = { code: 'TAX_CATEGORY_MIX', field: 'einvoice.taxCategory', message: 'Nicht steuerbare Leistungen und Positionen mit Umsatzsteuer passen nicht in eine E-Rechnung. Bitte dafür zwei Rechnungen schreiben.' };
 const REASON_NOT_ALLOWED = { code: 'TAX_EXEMPTION_REASON_NOT_ALLOWED', field: 'einvoice.taxCategory', message: 'Bei diesem Steuersatz darf kein Grund für eine Steuerbefreiung in der E-Rechnung stehen. Bitte die Steuerkategorie prüfen.' };
@@ -19,6 +19,10 @@ const IBAN_MISSING = { code: 'IBAN_MISSING', field: 'einvoice.iban', message: 'B
 const IBAN_INVALID = { code: 'IBAN_INVALID', field: 'einvoice.iban', message: 'Bankverbindung: Die IBAN enthält einen Tippfehler. Bitte prüfen.' };
 const SELLER_ELECTRONIC_ADDRESS = { code: 'SELLER_ELECTRONIC_ADDRESS_MISSING', field: 'einvoice.seller.electronicAddress', message: `${SELLER}: Bitte eine elektronische Adresse eintragen (z. B. die E-Mail-Adresse).` };
 const BUYER_ELECTRONIC_ADDRESS = { code: 'BUYER_ELECTRONIC_ADDRESS_MISSING', field: 'einvoice.buyer.electronicAddress', message: `${BUYER}: Bitte eine elektronische Adresse eintragen (z. B. die E-Mail-Adresse).` };
+// The country codes BR-CL-14 accepts: ISO 3166-1 as listed in the pinned KoSIT/EN 16931 rules (configuration/EN16931-CII-validation.xsl).
+const COUNTRY_CODES = new Set('1A AD AE AF AG AI AL AM AN AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BL BJ BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XI YE YT ZA ZM ZW'.split(' '));
+const SELLER_COUNTRY_INVALID = { code: 'SELLER_COUNTRY_INVALID', field: 'einvoice.seller.countryCode', message: `${SELLER}: Diesen Ländercode kennt die E-Rechnung nicht. Bitte den zweistelligen ISO-Code eintragen, z. B. DE, für Großbritannien GB.` };
+const BUYER_COUNTRY_INVALID = { code: 'BUYER_COUNTRY_INVALID', field: 'einvoice.buyer.countryCode', message: `${BUYER}: Diesen Ländercode kennt die E-Rechnung nicht. Bitte den zweistelligen ISO-Code eintragen, z. B. DE, für Großbritannien GB.` };
 const SELLER_VAT_ID_FORMAT = { code: 'SELLER_VAT_ID_INVALID', field: 'einvoice.seller.vatId', message: `${SELLER}: Die Umsatzsteuer-ID beginnt mit dem Länderkürzel in Großbuchstaben, z. B. DE123456789.` };
 const BUYER_VAT_ID_FORMAT = { code: 'BUYER_VAT_ID_INVALID', field: 'einvoice.buyer.vatId', message: `${BUYER}: Die Umsatzsteuer-ID beginnt mit dem Länderkürzel in Großbuchstaben, z. B. ATU12345678.` };
 
@@ -77,6 +81,15 @@ function vatIdFindings(document) {
   return [...(seller || !buyer ? [SELLER_VAT_ID_FORMAT] : []), ...(buyer ? [BUYER_VAT_ID_FORMAT] : [])];
 }
 
+/** BR-CL-14 names no side. The document shows whose country code the list does not know (the delivery place is the buyer's). */
+function countryFindings(document) {
+  const unknown = (code) => typeof code === 'string' && code.trim() !== '' && !COUNTRY_CODES.has(code.trim().toUpperCase());
+  return [
+    ...(unknown(document?.seller?.countryCode) ? [SELLER_COUNTRY_INVALID] : []),
+    ...(unknown(document?.buyer?.countryCode) || unknown(document?.deliverTo?.countryCode) ? [BUYER_COUNTRY_INVALID] : []),
+  ];
+}
+
 /**
  * Fallback for rules without their own entry: when the message names a field of the standard (BT-…), say where it is
  * entered. It only replaces an English sentence by a place to look.
@@ -125,6 +138,8 @@ function translateValidationMessages(messages, document, { pdfInvalid = false, f
   for (const item of Array.isArray(messages) ? messages : []) {
     const rule = ruleId(item?.code) ?? ruleId(item?.message);
     if (rule === 'BR-CO-09') { for (const entry of vatIdFindings(document)) add(entry, rule, item.message); continue; }
+    const countries = rule === 'BR-CL-14' ? countryFindings(document) : [];
+    if (countries.length) { for (const entry of countries) add(entry, rule, item.message); continue; }
     const entry = knownRule(rule) || findingFromBt(item?.message);
     if (entry && entry !== UNKNOWN) add(entry, rule, item.message);
   }

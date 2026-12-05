@@ -212,9 +212,10 @@
     scroll-padding-top: calc(var(--shell-header) + 1rem);
   }
 
-  /* In narrow windows the invoice editor's view switch (about 3.6rem) sticks under the header as well. */
-  html:has(.invoice-narrow-switch) {
-    scroll-padding-top: calc(var(--shell-header) + 4.75rem);
+  /* The invoice workspace's task bar sticks under the header in every window size; --task-bar is its measured
+     height (one row, plus the message line while one is shown). */
+  html:has(.invoice-task-bar) {
+    scroll-padding-top: calc(var(--shell-header) + var(--task-bar, 3.5rem) + 1.25rem);
   }
 
   body {

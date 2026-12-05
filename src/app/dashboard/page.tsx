@@ -1,56 +1,79 @@
 "use client";
 
-import { useMemo } from "react";
-import { CheckmarkCircle02Icon, Invoice03Icon, Settings02Icon } from "@hugeicons/core-free-icons";
+import { useMemo, type ReactNode } from "react";
+import { ArrowRight02Icon, CheckmarkCircle02Icon, Invoice03Icon, Settings02Icon } from "@hugeicons/core-free-icons";
 import { t } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
 import { usePersistedData } from "@/lib/storage/useStore";
-import { createInvoice, getDashboardStats, getUpcomingReminders, getDueRecurringInvoices } from "@/lib/storage/store";
+import { convertQuoteToInvoice, createInvoice, createQuote, getDashboardStats } from "@/lib/storage/store";
+import { computeInvoiceTotals } from "@/lib/calc";
 import { dateToLocalISO, daysBetweenDateOnly, formatDocumentDate, formatMonthKey, todayLocalISO } from "@/lib/date";
 import { createInvoiceDirectory } from "@/lib/invoiceDirectory";
-import { checkAdvanceDeductions, nextReminderLevel, reminderTitle } from "@/lib/documents";
+import { nextReminderLevel, reminderTitle } from "@/lib/documents";
 import type { Invoice, Language, PaymentReminder } from "@/lib/domain";
+import { quoteStatus } from "@/components/invoiceStatus";
+import { HugeiconsIcon } from "@/components/platform/icon";
 import { EmptyState, KeyFigures, KeyValueList, LoadingState, Page, PageHeader, Section, TextLink } from "@/components/ui/Layout";
 import { ListRow, ListRows } from "@/components/ui/List";
 import { StatusDot, StatusPill } from "@/components/ui/Status";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { cn } from "@/components/platform/lib/cn";
+import { buildWorklist, draftReadiness, type DraftEntry } from "./worklist";
 
 /*
- * Übersicht — the start page. It answers, in this order: what do I have to do now (overdue invoices, recurring
- * invoices that are due, final invoices whose deducted advance changed, drafts to finish), how much is open, what is
- * coming up, what did I work on last, and — further down and quieter — how the business is doing. The page does the
- * looking up: every row says why it is listed and leads straight to the place where it gets done.
- * An overdue invoice names the last letter already sent and offers the next one by its name, so a second
- * „Zahlungserinnerung“ never goes out where the 1. Mahnung is due. Before the first invoice the page is a way in
- * (sender first, then the first invoice) instead of zeros and „Alles erledigt“.
+ * Start — „Was ist als Nächstes dran?“ (docs/design-reference.md, „Seitenmuster“). The page does the looking up and
+ * answers in the order of the work:
+ * 1. Weiterführen: drafts of invoices and quotes, the last edited first; each row leads straight back into the editor.
+ * 2. Zahlungen und nächste Schritte: overdue invoices with the letter that is due next, final invoices whose deducted
+ *    advance changed, accepted quotes without an invoice („In Rechnung umwandeln“), recurring invoices that are due —
+ *    then, quieter, what waits on others: due within seven days, recurring invoices coming up.
+ * 3. Neu beginnen: an invoice from an open quote, a new quote. The new empty invoice is the header's „Neue Rechnung“
+ *    and is not repeated here, so the page never shows two of it.
+ * 4. Zahlen and Auswertung, quieter and further down.
+ * Every row says why it is listed and leads to the place where it gets done. The rules behind the rows live in
+ * `worklist.ts` (also the count beside „Start“ in the sidebar). Before the first invoice the page is a way in (sender
+ * first, then the first invoice) instead of zeros and „Alles erledigt“.
  */
 
 const LIST_LIMIT = 5;
 
 const dashboardLabels: Record<Language, {
   title: string;
-  summaryTodo: (count: number) => string;
+  summary: (parts: { drafts: number; overdue: number; steps: number }) => string;
   summaryDone: string;
-  todo: string;
-  todoSummary: string;
+  continue: string;
+  continueSummary: string;
+  noDrafts: string;
+  continueCue: string;
+  invoiceDraft: string;
+  quoteDraft: string;
+  editedOn: (date: string) => string;
+  showAllInvoiceDrafts: (count: number) => string;
+  showAllQuotes: string;
+  steps: string;
+  stepsSummary: string;
   allDone: string;
   allDoneDescription: string;
-  upcoming: string;
-  upcomingSummary: string;
-  nothingUpcoming: string;
-  recent: string;
+  showAllOverdue: (count: number) => string;
+  start: string;
+  startSummary: string;
+  newQuote: string;
+  fromQuote: string;
+  fromQuoteSummary: string;
+  noOpenQuotes: string;
+  validUntil: (date: string) => string;
+  convert: string;
+  convertFor: (number: string, name: string) => string;
+  acceptedSub: (number: string) => string;
+  figures: string;
+  figuresSummary: string;
+  taxExport: string;
   analysis: string;
   analysisSummary: string;
-  viewAll: string;
-  showAllOverdue: (count: number) => string;
-  showAllDrafts: (count: number) => string;
   noNumber: string;
   unnamedRecurring: string;
   unnamedCustomer: string;
   noRecipient: string;
-  draft: string;
-  remaining: string;
   daysOverdue: (days: number) => string;
   overdueSince: (number: string, date: string) => string;
   lastReminder: (title: string, date: string) => string;
@@ -65,14 +88,13 @@ const dashboardLabels: Record<Language, {
   firstInvoiceAction: string;
   recurringDue: (date: string) => string;
   recurringDueToday: string;
+  recurringSub: (name: string) => string;
   deductionTitle: (number: string) => string;
   deductionSub: string;
   checkDeduction: string;
-  draftSub: (date: string) => string;
   dueIn: (days: number) => string;
   dueOn: (number: string, date: string) => string;
   next: (date: string) => string;
-  editedOn: (date: string) => string;
   noRevenue: string;
   noRevenueDescription: string;
   noInvoicesDescription: string;
@@ -98,34 +120,52 @@ const dashboardLabels: Record<Language, {
   noOverdue: string;
 }> = {
   de: {
-    title: "Übersicht",
-    summaryTodo: (count) => `${count} ${count === 1 ? "Punkt braucht" : "Punkte brauchen"} Ihre Aufmerksamkeit.`,
-    summaryDone: "Heute ist nichts zu erledigen.",
-    todo: "Zu tun",
-    todoSummary: "Das Dringendste steht oben.",
+    title: "Start",
+    summary: ({ drafts, overdue, steps }) => [
+      drafts > 0 && `${drafts} ${drafts === 1 ? "Entwurf wartet" : "Entwürfe warten"} aufs Fertigstellen`,
+      overdue > 0 && `${overdue} ${overdue === 1 ? "Rechnung ist" : "Rechnungen sind"} überfällig`,
+      steps > 0 && `${steps} ${steps === 1 ? "weiterer Schritt steht" : "weitere Schritte stehen"} an`,
+    ].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " und $1") + ".",
+    summaryDone: "Nichts wartet auf Sie. Unten beginnen Sie Neues.",
+    continue: "Weiterführen",
+    continueSummary: "Angefangene Rechnungen und Angebote; das zuletzt bearbeitete steht oben.",
+    noDrafts: "Keine angefangenen Entwürfe.",
+    continueCue: "Weiter ausfüllen",
+    invoiceDraft: "Rechnungsentwurf",
+    quoteDraft: "Angebotsentwurf",
+    editedOn: (date) => `zuletzt bearbeitet am ${date}`,
+    showAllInvoiceDrafts: (count) => `Alle ${count} Rechnungsentwürfe`,
+    showAllQuotes: "Alle offenen Angebote",
+    steps: "Zahlungen und nächste Schritte",
+    stepsSummary: "Was Sie jetzt tun können steht oben, darunter, was auf Ihre Kunden wartet.",
     allDone: "Alles erledigt",
-    allDoneDescription: "Nichts ist überfällig, keine Entwürfe und keine fälligen Serienrechnungen.",
-    upcoming: "Demnächst",
-    upcomingSummary: "Fällig in den nächsten sieben Tagen und anstehende Serienrechnungen.",
-    nothingUpcoming: "In den nächsten sieben Tagen wird nichts fällig.",
-    recent: "Zuletzt bearbeitet",
+    allDoneDescription: "Nichts ist überfällig oder bald fällig, und keine Serienrechnung steht an.",
+    showAllOverdue: (count) => `Alle ${count} überfälligen Rechnungen`,
+    start: "Neu beginnen",
+    startSummary: "Eine leere Rechnung beginnen Sie mit „Neue Rechnung“ oben rechts. Aus einem offenen Angebot wird die Rechnung mit einem Klick.",
+    newQuote: "Neues Angebot",
+    fromQuote: "Rechnung aus Angebot",
+    fromQuoteSummary: "Angebote, die Ihre Kunden noch annehmen können.",
+    noOpenQuotes: "Keine offenen Angebote.",
+    validUntil: (date) => `gültig bis ${date}`,
+    convert: "In Rechnung umwandeln",
+    convertFor: (number, name) => `In Rechnung umwandeln: ${number}, ${name}`,
+    acceptedSub: (number) => `Angebot ${number} angenommen, noch ohne Rechnung`,
+    figures: "Zahlen",
+    figuresSummary: "Offene Beträge und dieser Monat; jede Zahl öffnet ihre Liste.",
+    taxExport: "Export für die Steuer",
     analysis: "Auswertung",
     analysisSummary: "Zahlungseingänge, Alter der offenen Beträge und Ihre größten Kunden.",
-    viewAll: "Alle Rechnungen",
-    showAllOverdue: (count) => `Alle ${count} überfälligen Rechnungen`,
-    showAllDrafts: (count) => `Alle ${count} Entwürfe`,
     noNumber: "Ohne Nummer",
     unnamedRecurring: "Unbenannte Serienrechnung",
     unnamedCustomer: "Unbenannter Kunde",
     noRecipient: "Noch kein Empfänger",
-    draft: "Entwurf",
-    remaining: "offen",
     daysOverdue: (days) => `${days} ${days === 1 ? "Tag" : "Tage"} überfällig`,
     overdueSince: (number, date) => `${number}, fällig seit ${date}`,
     lastReminder: (title, date) => `zuletzt ${title} am ${date}`,
     reminderTitle,
     reminderFor: (title, number, name) => `${title} für ${number}, ${name}`,
-    welcome: "Hier steht, was zu tun ist, sobald Sie Rechnungen schreiben.",
+    welcome: "Hier steht, was als Nächstes dran ist, sobald Sie Rechnungen schreiben.",
     setupTitle: "Zuerst Ihren Betrieb eintragen",
     setupDescription: "Name und Anschrift stehen dann als Absender auf jeder neuen Rechnung. Danach schreiben Sie Ihre erste Rechnung.",
     setupAction: "Absender eintragen",
@@ -134,14 +174,13 @@ const dashboardLabels: Record<Language, {
     firstInvoiceAction: "Erste Rechnung schreiben",
     recurringDue: (date) => `Fällig seit ${date}`,
     recurringDueToday: "Heute fällig",
+    recurringSub: (name) => `Serienrechnung, ${name}`,
     deductionTitle: (number) => `Schlussrechnung ${number}`,
     deductionSub: "Eine abgezogene Abschlagsrechnung wurde storniert, geändert oder gelöscht. Der Restbetrag stimmt möglicherweise nicht mehr.",
     checkDeduction: "Abzug prüfen",
-    draftSub: (date) => `Entwurf, zuletzt bearbeitet am ${date}`,
     dueIn: (days) => days === 0 ? "Heute fällig" : days === 1 ? "Morgen fällig" : `Fällig in ${days} Tagen`,
     dueOn: (number, date) => `${number}, fällig am ${date}`,
     next: (date) => `Nächste am ${date}`,
-    editedOn: (date) => `bearbeitet am ${date}`,
     noRevenue: "Noch keine Umsätze",
     noRevenueDescription: "Sobald Zahlungen erfasst werden, erscheinen sie hier.",
     noInvoicesDescription: "Legen Sie Ihre erste Rechnung an, um loszulegen.",
@@ -167,34 +206,52 @@ const dashboardLabels: Record<Language, {
     noOverdue: "Nichts überfällig",
   },
   en: {
-    title: "Overview",
-    summaryTodo: (count) => `${count} ${count === 1 ? "item needs" : "items need"} your attention.`,
-    summaryDone: "Nothing to do today.",
-    todo: "To do",
-    todoSummary: "The most urgent comes first.",
+    title: "Start",
+    summary: ({ drafts, overdue, steps }) => [
+      drafts > 0 && `${drafts} ${drafts === 1 ? "draft waits" : "drafts wait"} to be finished`,
+      overdue > 0 && `${overdue} ${overdue === 1 ? "invoice is" : "invoices are"} overdue`,
+      steps > 0 && `${steps} more ${steps === 1 ? "step is" : "steps are"} waiting`,
+    ].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") + ".",
+    summaryDone: "Nothing is waiting for you. Start something new below.",
+    continue: "Continue",
+    continueSummary: "Invoices and quotes you started; the last edited comes first.",
+    noDrafts: "No drafts in progress.",
+    continueCue: "Continue editing",
+    invoiceDraft: "Invoice draft",
+    quoteDraft: "Quote draft",
+    editedOn: (date) => `last edited on ${date}`,
+    showAllInvoiceDrafts: (count) => `All ${count} invoice drafts`,
+    showAllQuotes: "All open quotes",
+    steps: "Payments and next steps",
+    stepsSummary: "What you can do now comes first, then what waits on your customers.",
     allDone: "All done",
-    allDoneDescription: "Nothing is overdue, no drafts and no recurring invoices due.",
-    upcoming: "Coming up",
-    upcomingSummary: "Due in the next seven days and upcoming recurring invoices.",
-    nothingUpcoming: "Nothing is due in the next seven days.",
-    recent: "Recently edited",
+    allDoneDescription: "Nothing is overdue or due soon, and no recurring invoice is coming up.",
+    showAllOverdue: (count) => `All ${count} overdue invoices`,
+    start: "Start something new",
+    startSummary: "Start an empty invoice with “New invoice” at the top right. An open quote becomes an invoice in one click.",
+    newQuote: "New quote",
+    fromQuote: "Invoice from quote",
+    fromQuoteSummary: "Quotes your customers can still accept.",
+    noOpenQuotes: "No open quotes.",
+    validUntil: (date) => `valid until ${date}`,
+    convert: "Convert to invoice",
+    convertFor: (number, name) => `Convert to invoice: ${number}, ${name}`,
+    acceptedSub: (number) => `Quote ${number} accepted, no invoice yet`,
+    figures: "Figures",
+    figuresSummary: "Open amounts and this month; each figure opens its list.",
+    taxExport: "Tax export",
     analysis: "Analysis",
     analysisSummary: "Payments received, age of open amounts and your largest customers.",
-    viewAll: "All invoices",
-    showAllOverdue: (count) => `All ${count} overdue invoices`,
-    showAllDrafts: (count) => `All ${count} drafts`,
     noNumber: "No number",
     unnamedRecurring: "Unnamed recurring invoice",
     unnamedCustomer: "Unnamed customer",
-    noRecipient: "No recipient yet",
-    draft: "Draft",
-    remaining: "remaining",
+    noRecipient: "No recipient",
     daysOverdue: (days) => `${days} ${days === 1 ? "day" : "days"} overdue`,
     overdueSince: (number, date) => `${number}, due since ${date}`,
     lastReminder: (title, date) => `last ${title} on ${date}`,
     reminderTitle: (level) => (level === 1 ? "Payment reminder" : level === 2 ? "1st dunning letter" : "2nd dunning letter"),
     reminderFor: (title, number, name) => `${title} for ${number}, ${name}`,
-    welcome: "This page shows what to do once you write invoices.",
+    welcome: "This page shows what is next once you write invoices.",
     setupTitle: "Enter your business first",
     setupDescription: "Name and address then appear as the sender on every new invoice. After that, write your first invoice.",
     setupAction: "Enter sender",
@@ -203,14 +260,13 @@ const dashboardLabels: Record<Language, {
     firstInvoiceAction: "Write first invoice",
     recurringDue: (date) => `Due since ${date}`,
     recurringDueToday: "Due today",
+    recurringSub: (name) => `Recurring invoice, ${name}`,
     deductionTitle: (number) => `Final invoice ${number}`,
     deductionSub: "A deducted advance invoice was cancelled, changed or deleted. The amount due may be wrong.",
     checkDeduction: "Check deduction",
-    draftSub: (date) => `Draft, last edited on ${date}`,
     dueIn: (days) => days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due in ${days} days`,
     dueOn: (number, date) => `${number}, due on ${date}`,
     next: (date) => `Next on ${date}`,
-    editedOn: (date) => `edited on ${date}`,
     noRevenue: "No revenue yet",
     noRevenueDescription: "Payments will appear here once they are recorded.",
     noInvoicesDescription: "Create your first invoice to get started.",
@@ -275,6 +331,16 @@ function BarRows({ label, rows }: { label: string; rows: { key: string; label: s
   );
 }
 
+/** „Weiter ausfüllen →“ at the end of a draft row: says where the row leads (the row itself is the link). */
+function Cue({ children }: { children: ReactNode }) {
+  return (
+    <>
+      {children}
+      <HugeiconsIcon icon={ArrowRight02Icon} size={12} />
+    </>
+  );
+}
+
 export default function DashboardPage() {
   const { adapter, data } = usePersistedData();
   const language = data?.settings.language ?? "de";
@@ -290,42 +356,15 @@ export default function DashboardPage() {
     return getDashboardStats(adapter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adapter, data]);
-  const upcomingReminders = useMemo(() => {
-    if (!adapter) return [];
-    return getUpcomingReminders(adapter);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adapter, data]);
-  const dueRecurring = useMemo(() => {
-    if (!adapter) return [];
-    return getDueRecurringInvoices(adapter);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adapter, data]);
 
-  // One row per invoice with balance and status word (the same as in the invoice list).
+  // Rows and rules shared with the sidebar count (worklist.ts); one row per invoice as in the invoice list.
   const directory = useMemo(() => createInvoiceDirectory(), []);
-  const rows = useMemo(
-    () => directory.rows(data?.invoices ?? [], data?.creditNotes ?? [], locale, language, today),
-    [directory, data?.invoices, data?.creditNotes, locale, language, today],
+  const list = useMemo(
+    () => (data ? buildWorklist(data, { today, locale, language, directory }) : null),
+    [data, today, locale, language, directory],
   );
-  const overdue = useMemo(() => rows.filter((row) => row.status.key !== "draft" && row.balance.isOverdue).sort((a, b) => a.invoice.dueDate.localeCompare(b.invoice.dueDate)), [rows]);
-  const drafts = useMemo(() => rows.filter((row) => row.status.key === "draft").sort((a, b) => (b.invoice.updatedAt ?? "").localeCompare(a.invoice.updatedAt ?? "")), [rows]);
-  const dueSoon = useMemo(() => {
-    const limit = new Date(`${today}T00:00:00`);
-    limit.setDate(limit.getDate() + 7);
-    const dueSoonLimit = dateToLocalISO(limit);
-    return rows
-      .filter(({ invoice, status, balance }) => status.key !== "draft" && !balance.isFullyPaid && invoice.dueDate >= today && invoice.dueDate <= dueSoonLimit)
-      .sort((a, b) => a.invoice.dueDate.localeCompare(b.invoice.dueDate))
-      .slice(0, LIST_LIMIT);
-  }, [rows, today]);
-  const recent = useMemo(() => rows.slice().sort((a, b) => (b.invoice.updatedAt || b.invoice.createdAt).localeCompare(a.invoice.updatedAt || a.invoice.createdAt)).slice(0, LIST_LIMIT), [rows]);
 
-  // Final invoices that still deduct an advance invoice which was cancelled, changed or deleted since.
-  const staleDeductions = useMemo(() => (data?.invoices ?? [])
-    .filter((invoice) => checkAdvanceDeductions(invoice, data?.invoices ?? [], data?.creditNotes ?? []).length > 0),
-  [data?.invoices, data?.creditNotes]);
-
-  if (!stats) {
+  if (!stats || !data || !list) {
     return (
       <Page>
         <PageHeader title={labels.title} />
@@ -334,7 +373,6 @@ export default function DashboardPage() {
     );
   }
 
-  const todoCount = overdue.length + dueRecurring.length + staleDeductions.length + drafts.length;
   // Date-only values stay as they are; timestamps (createdAt, updatedAt) are shown as the local calendar day.
   const dateOf = (iso: string | undefined) => {
     if (!iso) return "";
@@ -342,19 +380,45 @@ export default function DashboardPage() {
     // Same spelling as every list (02.06.2026), not the short form (2.6.2026).
     return formatDocumentDate(day, locale);
   };
+  const open = (href: string) => window.location.assign(href);
+  const createNewQuote = () => { if (adapter) open(`/quotes/${createQuote(adapter).id}`); };
+  const convert = (quote: Invoice) => {
+    if (!adapter) return;
+    const invoice = convertQuoteToInvoice(adapter, quote.id);
+    if (invoice) open(`/invoices/${invoice.id}`);
+  };
+
+  const stepCount = list.deductions.length + list.acceptedQuotes.length + list.recurringDue.length;
+  const summary = list.waiting > 0 ? labels.summary({ drafts: list.drafts.length, overdue: list.overdue.length, steps: stepCount }) : labels.summaryDone;
+  const invoiceDraftCount = list.drafts.filter((entry) => entry.kind === "invoice").length;
+
+  const draftRow = (entry: DraftEntry) => {
+    const { document } = entry;
+    const readiness = draftReadiness(entry, data?.customers, language);
+    return (
+      <ListRow
+        key={`draft-${entry.kind}-${document.id}`}
+        lead={<StatusDot tone={readiness.tone} />}
+        href={`/${entry.kind === "quote" ? "quotes" : "invoices"}/${document.id}`}
+        title={document.recipient.name || labels.noRecipient}
+        sub={[entry.kind === "quote" ? labels.quoteDraft : labels.invoiceDraft, document.projectReference?.trim(), labels.editedOn(dateOf(entry.editedAt))].filter(Boolean).join(", ")}
+        value={money(entry.amount, entry.currency)}
+        // The one place for the readiness word of a draft (worklist.ts, draftReadiness), as in the input mask.
+        status={<StatusPill tone={readiness.tone}>{readiness.label}</StatusPill>}
+        cue={<Cue>{labels.continueCue}</Cue>}
+      />
+    );
+  };
 
   // First start: no invoice yet. Zeros and „Alles erledigt“ would say nothing; the page shows the way in instead —
-  // the sender first (it goes on every invoice), then the first invoice. Recurring work that is already due stays.
-  if ((data?.invoices.length ?? 0) === 0) {
-    const sender = data?.settings.defaultSender;
+  // the sender first (it goes on every invoice), then the first invoice. Drafts and due recurring work stay.
+  if (data.invoices.length === 0) {
+    const sender = data.settings.defaultSender;
     const senderReady = !!(sender?.name.trim() && sender.address.trim());
-    const createFirst = () => {
-      if (!adapter) return;
-      window.location.assign(`/invoices/${createInvoice(adapter).id}`);
-    };
+    const createFirst = () => { if (adapter) open(`/invoices/${createInvoice(adapter).id}`); };
     return (
       <Page>
-        <PageHeader title={labels.title} description={todoCount > 0 ? labels.summaryTodo(todoCount) : labels.welcome} />
+        <PageHeader title={labels.title} description={list.waiting > 0 ? summary : labels.welcome} />
         {senderReady
           ? (
             <EmptyState
@@ -372,16 +436,21 @@ export default function DashboardPage() {
               action={<LinkButton variant="primary" href="/settings#absender">{labels.setupAction}</LinkButton>}
             />
           )}
-        {dueRecurring.length > 0 && (
-          <Section title={labels.todo} headingId="zu-tun">
-            <ListRows label={labels.todo}>
-              {dueRecurring.map((recurring) => (
+        {list.drafts.length > 0 && (
+          <Section title={labels.continue} headingId="weiterfuehren">
+            <ListRows label={labels.continue}>{list.drafts.slice(0, LIST_LIMIT).map(draftRow)}</ListRows>
+          </Section>
+        )}
+        {list.recurringDue.length > 0 && (
+          <Section title={labels.steps} headingId="naechste-schritte">
+            <ListRows label={labels.steps}>
+              {list.recurringDue.map((recurring) => (
                 <ListRow
                   key={`recurring-${recurring.id}`}
                   lead={<StatusDot tone="attention" />}
                   href={`/recurring/${recurring.id}`}
                   title={recurring.name || labels.unnamedRecurring}
-                  sub={recurring.recipient.name || labels.unnamedCustomer}
+                  sub={labels.recurringSub(recurring.recipient.name || labels.unnamedCustomer)}
                   status={<StatusPill tone="attention">{recurring.nextRunDate >= today ? labels.recurringDueToday : labels.recurringDue(dateOf(recurring.nextRunDate))}</StatusPill>}
                 />
               ))}
@@ -392,44 +461,32 @@ export default function DashboardPage() {
     );
   }
 
+  const stepRows = list.overdue.length + list.deductions.length + list.acceptedQuotes.length + list.recurringDue.length + list.dueSoon.length + list.recurringUpcoming.length;
+
   return (
     <Page>
-      <PageHeader title={labels.title} description={todoCount > 0 ? labels.summaryTodo(todoCount) : labels.summaryDone} />
+      <PageHeader title={labels.title} description={summary} />
 
-      {/* How much is open and what is due — each figure opens the matching list. */}
-      <KeyFigures
-        items={[
-          {
-            label: labels.openTotal,
-            value: money(stats.unpaidTotal),
-            hint: stats.unpaidTotal <= 0 ? labels.openNone : labels.openSummary(stats.openCount),
-            href: "/invoices?status=unpaid",
-          },
-          {
-            label: labels.overdue,
-            value: money(stats.overdueTotal),
-            hint: stats.overdueCount > 0 ? labels.invoicesSuffix(stats.overdueCount) : labels.noOverdue,
-            tone: stats.overdueCount > 0 ? "error" : "neutral",
-            href: "/invoices?status=overdue",
-          },
-          {
-            label: labels.dueNextSevenDays,
-            value: money(stats.dueSoonTotal),
-            hint: labels.invoicesSuffix(stats.dueSoonCount),
-            tone: stats.dueSoonCount > 0 ? "attention" : "neutral",
-          },
-          { label: labels.collectedThisMonth, value: money(stats.paidThisPeriod) },
-          { label: labels.issuedThisMonth, value: money(stats.issuedThisMonthTotal), hint: labels.invoicesSuffix(stats.issuedThisMonthCount) },
-        ]}
-      />
+      <Section title={labels.continue} summary={list.drafts.length > 0 ? labels.continueSummary : undefined} headingId="weiterfuehren">
+        {list.drafts.length === 0
+          ? <p className="font-sans text-lg text-ink-muted">{labels.noDrafts}</p>
+          : (
+            <>
+              <ListRows label={labels.continue}>{list.drafts.slice(0, LIST_LIMIT).map(draftRow)}</ListRows>
+              {list.drafts.length > LIST_LIMIT && invoiceDraftCount > 0 && (
+                <div><TextLink arrow href="/invoices?status=draft">{labels.showAllInvoiceDrafts(invoiceDraftCount)}</TextLink></div>
+              )}
+            </>
+          )}
+      </Section>
 
-      <Section title={labels.todo} summary={todoCount > 0 ? labels.todoSummary : undefined} headingId="zu-tun">
-        {todoCount === 0 ? (
+      <Section title={labels.steps} summary={stepRows > 0 ? labels.stepsSummary : undefined} headingId="naechste-schritte">
+        {stepRows === 0 ? (
           <EmptyState icon={CheckmarkCircle02Icon} title={labels.allDone} description={labels.allDoneDescription} />
         ) : (
           <>
-            <ListRows label={labels.todo}>
-              {overdue.slice(0, LIST_LIMIT).map(({ invoice, balance }) => {
+            <ListRows label={labels.steps}>
+              {list.overdue.slice(0, LIST_LIMIT).map(({ invoice, balance }) => {
                 const name = invoice.recipient.name || labels.unnamedCustomer;
                 const last = lastReminderOf(invoice);
                 const next = labels.reminderTitle(nextReminderLevel(invoice));
@@ -445,24 +502,15 @@ export default function DashboardPage() {
                     ].filter(Boolean).join(", ")}
                     value={money(balance.remainingAmount, invoice.currency ?? currency)}
                     status={<StatusPill tone="error">{labels.daysOverdue(daysBetweenDateOnly(invoice.dueDate, today))}</StatusPill>}
-                    // Named after the letter that is due next; the accessible name says which invoice it is for.
+                    // Named after the letter that is due next, so a second „Zahlungserinnerung“ never goes out where
+                    // the 1. Mahnung is due; the accessible name says which invoice it is for.
                     action={invoice.invoiceNumber
                       ? <LinkButton size="sm" href={`/invoices/${invoice.id}/reminder`} aria-label={labels.reminderFor(next, invoice.invoiceNumber, name)}>{next}</LinkButton>
                       : undefined}
                   />
                 );
               })}
-              {dueRecurring.map((recurring) => (
-                <ListRow
-                  key={`recurring-${recurring.id}`}
-                  lead={<StatusDot tone="attention" />}
-                  href={`/recurring/${recurring.id}`}
-                  title={recurring.name || labels.unnamedRecurring}
-                  sub={recurring.recipient.name || labels.unnamedCustomer}
-                  status={<StatusPill tone="attention">{recurring.nextRunDate >= today ? labels.recurringDueToday : labels.recurringDue(dateOf(recurring.nextRunDate))}</StatusPill>}
-                />
-              ))}
-              {staleDeductions.map((invoice) => (
+              {list.deductions.map((invoice) => (
                 <ListRow
                   key={`deduction-${invoice.id}`}
                   lead={<StatusDot tone="attention" />}
@@ -472,78 +520,120 @@ export default function DashboardPage() {
                   status={<StatusPill tone="attention">{labels.checkDeduction}</StatusPill>}
                 />
               ))}
-              {drafts.slice(0, LIST_LIMIT).map(({ invoice, balance }) => (
+              {list.acceptedQuotes.map((quote) => {
+                const status = quoteStatus(quote, today, language);
+                const name = quote.recipient.name || labels.unnamedCustomer;
+                return (
+                  <ListRow
+                    key={`accepted-${quote.id}`}
+                    lead={<StatusDot tone={status.tone} />}
+                    href={`/quotes/${quote.id}`}
+                    title={name}
+                    sub={[labels.acceptedSub(quote.invoiceNumber || labels.noNumber), quote.projectReference?.trim()].filter(Boolean).join(", ")}
+                    value={money(computeInvoiceTotals(quote).total, quote.currency ?? currency)}
+                    status={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
+                    action={<Button size="sm" onClick={() => convert(quote)} aria-label={labels.convertFor(quote.invoiceNumber || labels.noNumber, name)}>{labels.convert}</Button>}
+                  />
+                );
+              })}
+              {list.recurringDue.map((recurring) => (
                 <ListRow
-                  key={`draft-${invoice.id}`}
-                  lead={<StatusDot tone="muted" />}
+                  key={`recurring-${recurring.id}`}
+                  lead={<StatusDot tone="attention" />}
+                  href={`/recurring/${recurring.id}`}
+                  title={recurring.name || labels.unnamedRecurring}
+                  sub={labels.recurringSub(recurring.recipient.name || labels.unnamedCustomer)}
+                  status={<StatusPill tone="attention">{recurring.nextRunDate >= today ? labels.recurringDueToday : labels.recurringDue(dateOf(recurring.nextRunDate))}</StatusPill>}
+                />
+              ))}
+              {/* Waiting on others: quieter, below what the user can do now. */}
+              {list.dueSoon.slice(0, LIST_LIMIT).map(({ invoice, balance }) => (
+                <ListRow
+                  key={`due-${invoice.id}`}
+                  lead={<StatusDot tone="attention" />}
                   href={`/invoices/${invoice.id}`}
-                  title={invoice.recipient.name || labels.noRecipient}
-                  sub={labels.draftSub(dateOf(invoice.updatedAt || invoice.createdAt))}
-                  value={money(balance.effectiveTotal, invoice.currency ?? currency)}
-                  status={<StatusPill tone="muted">{labels.draft}</StatusPill>}
+                  title={invoice.recipient.name || labels.unnamedCustomer}
+                  sub={labels.dueOn(invoice.invoiceNumber || labels.noNumber, dateOf(invoice.dueDate))}
+                  value={money(balance.remainingAmount, invoice.currency ?? currency)}
+                  status={<StatusPill tone="attention" appearance="dot">{labels.dueIn(daysBetweenDateOnly(today, invoice.dueDate))}</StatusPill>}
+                />
+              ))}
+              {list.recurringUpcoming.map((recurring) => (
+                <ListRow
+                  key={`upcoming-${recurring.id}`}
+                  lead={<StatusDot tone="info" />}
+                  href={`/recurring/${recurring.id}`}
+                  title={recurring.name || labels.unnamedRecurring}
+                  sub={labels.recurringSub(recurring.recipient.name || labels.unnamedCustomer)}
+                  status={<StatusPill tone="info" appearance="dot">{labels.next(dateOf(recurring.nextRunDate))}</StatusPill>}
                 />
               ))}
             </ListRows>
-            {(overdue.length > LIST_LIMIT || drafts.length > LIST_LIMIT) && (
-              <div className="flex flex-wrap gap-x-8 gap-y-2">
-                {overdue.length > LIST_LIMIT && <TextLink arrow href="/invoices?status=overdue">{labels.showAllOverdue(overdue.length)}</TextLink>}
-                {drafts.length > LIST_LIMIT && <TextLink arrow href="/invoices?status=draft">{labels.showAllDrafts(drafts.length)}</TextLink>}
-              </div>
+            {list.overdue.length > LIST_LIMIT && (
+              <div><TextLink arrow href="/invoices?status=overdue">{labels.showAllOverdue(list.overdue.length)}</TextLink></div>
             )}
           </>
         )}
       </Section>
 
-      <Section title={labels.upcoming} summary={labels.upcomingSummary}>
-        {dueSoon.length + upcomingReminders.length === 0 ? (
-          <p className="font-sans text-lg text-ink-muted">{labels.nothingUpcoming}</p>
-        ) : (
-          <ListRows label={labels.upcoming}>
-            {dueSoon.map(({ invoice, balance }) => (
-              <ListRow
-                key={`due-${invoice.id}`}
-                lead={<StatusDot tone="attention" />}
-                href={`/invoices/${invoice.id}`}
-                title={invoice.recipient.name || labels.unnamedCustomer}
-                sub={labels.dueOn(invoice.invoiceNumber || labels.noNumber, dateOf(invoice.dueDate))}
-                value={money(balance.remainingAmount, invoice.currency ?? currency)}
-                status={<StatusPill tone="attention">{labels.dueIn(daysBetweenDateOnly(today, invoice.dueDate))}</StatusPill>}
-              />
-            ))}
-            {upcomingReminders.map((recurring) => (
-              <ListRow
-                key={`upcoming-${recurring.id}`}
-                lead={<StatusDot tone="info" />}
-                href={`/recurring/${recurring.id}`}
-                title={recurring.name || labels.unnamedRecurring}
-                sub={recurring.recipient.name || labels.unnamedCustomer}
-                status={<StatusPill tone="info">{labels.next(dateOf(recurring.nextRunDate))}</StatusPill>}
-              />
-            ))}
-          </ListRows>
-        )}
+      <Section
+        title={labels.start}
+        summary={labels.startSummary}
+        headingId="neu-beginnen"
+        actions={<Button onClick={createNewQuote}>{labels.newQuote}</Button>}
+      >
+        <Section title={labels.fromQuote} summary={labels.fromQuoteSummary} as="h3" link={list.openQuotes.length > LIST_LIMIT ? { href: "/quotes?status=open", label: labels.showAllQuotes } : undefined}>
+          {list.openQuotes.length === 0
+            ? <p className="font-sans text-lg text-ink-muted">{labels.noOpenQuotes}</p>
+            : (
+              <ListRows label={labels.fromQuote}>
+                {list.openQuotes.slice(0, LIST_LIMIT).map((quote) => {
+                  const status = quoteStatus(quote, today, language);
+                  const name = quote.recipient.name || labels.unnamedCustomer;
+                  return (
+                    <ListRow
+                      key={`quote-${quote.id}`}
+                      lead={<StatusDot tone={status.tone} />}
+                      href={`/quotes/${quote.id}`}
+                      title={name}
+                      sub={[`${de ? "Angebot" : "Quote"} ${quote.invoiceNumber}`, quote.projectReference?.trim(), quote.dueDate ? labels.validUntil(dateOf(quote.dueDate)) : null].filter(Boolean).join(", ")}
+                      value={money(computeInvoiceTotals(quote).total, quote.currency ?? currency)}
+                      status={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
+                      action={<Button size="sm" onClick={() => convert(quote)} aria-label={labels.convertFor(quote.invoiceNumber, name)}>{labels.convert}</Button>}
+                    />
+                  );
+                })}
+              </ListRows>
+            )}
+        </Section>
       </Section>
 
-      <Section title={labels.recent} link={{ href: "/invoices", label: labels.viewAll }}>
-        {recent.length > 0 ? (
-          <ListRows label={labels.recent}>
-            {recent.map(({ invoice, balance, status }) => (
-              <ListRow
-                key={`recent-${invoice.id}`}
-                href={`/invoices/${invoice.id}`}
-                title={invoice.recipient.name || labels.noRecipient}
-                sub={`${invoice.invoiceNumber || labels.draft}, ${labels.editedOn(dateOf(invoice.updatedAt || invoice.createdAt))}`}
-                value={money(balance.effectiveTotal, invoice.currency ?? currency)}
-                status={(
-                  <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                    {balance.isPartiallyPaid && <span className="font-sans text-base text-ink-muted tabular-nums">{money(balance.remainingAmount, invoice.currency ?? currency)} {labels.remaining}</span>}
-                    <StatusPill tone={status.tone}>{status.label}</StatusPill>
-                  </span>
-                )}
-              />
-            ))}
-          </ListRows>
-        ) : <EmptyState title={t(language, "invoices.empty")} description={labels.noInvoicesDescription} />}
+      {/* How much is open and what is due — quieter, below the work. Each figure opens the matching list. */}
+      <Section title={labels.figures} summary={labels.figuresSummary} link={{ href: "/export", label: labels.taxExport }} headingId="zahlen">
+        <KeyFigures
+          items={[
+            {
+              label: labels.openTotal,
+              value: money(stats.unpaidTotal),
+              hint: stats.unpaidTotal <= 0 ? labels.openNone : labels.openSummary(stats.openCount),
+              href: "/invoices?status=unpaid",
+            },
+            {
+              label: labels.overdue,
+              value: money(stats.overdueTotal),
+              hint: stats.overdueCount > 0 ? labels.invoicesSuffix(stats.overdueCount) : labels.noOverdue,
+              tone: stats.overdueCount > 0 ? "error" : "neutral",
+              href: "/invoices?status=overdue",
+            },
+            {
+              label: labels.dueNextSevenDays,
+              value: money(stats.dueSoonTotal),
+              hint: labels.invoicesSuffix(stats.dueSoonCount),
+            },
+            { label: labels.collectedThisMonth, value: money(stats.paidThisPeriod) },
+            { label: labels.issuedThisMonth, value: money(stats.issuedThisMonthTotal), hint: labels.invoicesSuffix(stats.issuedThisMonthCount) },
+          ]}
+        />
       </Section>
 
       <Section title={labels.analysis} summary={labels.analysisSummary}>

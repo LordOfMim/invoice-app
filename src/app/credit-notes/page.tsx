@@ -152,7 +152,7 @@ function CreditNotesDirectory() {
     <Page>
       <PageHeader
         title={de ? "Gutschriften und Stornos" : t(language, "creditNotes.title")}
-        description={de ? "Korrekturen zu gestellten Rechnungen. Sie entstehen in der Rechnung über „Weitere Aktionen“ oder im Tab „Zahlungen“." : "Corrections to issued invoices. Create them in an invoice under “More actions” or in the Payments tab."}
+        description={de ? "Korrekturen zu gestellten Rechnungen. Sie entstehen in der gestellten Rechnung über „Weitere Aktionen“ oder im Abschnitt „Zahlung“." : "Corrections to issued invoices. Create them in an issued invoice under “More actions” or in its Payment section."}
       />
       {total === 0 ? (
         <EmptyState

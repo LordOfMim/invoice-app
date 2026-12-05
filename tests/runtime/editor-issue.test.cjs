@@ -51,3 +51,15 @@ test('applying changes only number and dates, never amounts; a numbered invoice 
   const numbered = draft({ invoiceNumber: '2026-040' });
   assert.equal(applyIssue(numbered, plan), numbered);
 });
+
+test('the output an invoice is issued in is kept with it, as an additive field next to the existing e-invoice details', () => {
+  const invoice = draft({ einvoice: { buyerReference: '04011000-12345-03' } });
+  const plan = planIssue(invoice, documents, '2026-12-05');
+  const issued = applyIssue(invoice, plan, 'xrechnung');
+  assert.deepEqual(issued.einvoice, { buyerReference: '04011000-12345-03', output: 'xrechnung' });
+  assert.equal(applyIssue(draft(), plan, 'pdf').einvoice.output, 'pdf');
+  // Without a choice nothing is added; a numbered invoice keeps what it has.
+  assert.equal(applyIssue(draft(), plan).einvoice, draft().einvoice);
+  const numbered = draft({ invoiceNumber: '2026-040' });
+  assert.equal(applyIssue(numbered, plan, 'zugferd'), numbered);
+});

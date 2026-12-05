@@ -45,6 +45,19 @@ test('BR-CO-09 names the side whose VAT ID lacks the country prefix', () => {
   assert.deepEqual(translateValidationMessages(message, d).map((f) => f.field), ['einvoice.seller.vatId']);
 });
 
+test('BR-CL-14 names the side whose country code the ISO list of the validator does not know', () => {
+  const message = [{ severity: 'error', message: '[BR-CL-14]-Country codes in an invoice MUST be coded using ISO code list 3166-1' }];
+  const d = fixture();
+  assert.deepEqual(kositFindings(message, { ...d, buyer: { ...d.buyer, countryCode: 'UK' } }).map((f) => [f.code, f.field]), [['BUYER_COUNTRY_INVALID', 'einvoice.buyer.countryCode']]);
+  assert.deepEqual(kositFindings(message, { ...d, seller: { ...d.seller, countryCode: 'XX' } }).map((f) => f.field), ['einvoice.seller.countryCode']);
+  assert.deepEqual(kositFindings(message, { ...d, deliverTo: { countryCode: 'EL' } }).map((f) => f.field), ['einvoice.buyer.countryCode']);
+  // Every code of the document known: no guess, the general sentence with the original as detail.
+  const general = kositFindings(message, d);
+  assert.deepEqual(general.map((f) => [f.code, f.field]), [[KOSIT_GENERAL.code, '']]);
+  assert.match(general[0].detail, /BR-CL-14/);
+  assert.doesNotMatch(KOSIT_GENERAL.message, /Reiter/, 'no reference to the former E-Rechnung tab');
+});
+
 test('unknown rules fall back to the BT field, then to one general sentence', () => {
   const bt = translateValidationMessages([{ severity: 'error', message: '[BR-XY-99]-Something about the Buyer post code (BT-53).' }]);
   assert.deepEqual(bt.map((f) => [f.code, f.field]), [['CHECK_FIELD_BT53', 'einvoice.buyer.postalCode']]);

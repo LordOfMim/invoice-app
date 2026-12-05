@@ -19,8 +19,9 @@ export function MinimalInvoice({ invoice, currency, locale, logoDataUrl }: { inv
   const logo = invoice.layout.showLogo ? logoDataUrl : undefined;
   const customStyles = getCustomizationStyles(invoice.layout.customization);
 
+  // A long e-mail or web address without a break point wraps inside its column instead of being cut off at the page edge.
   const senderBlock = (
-    <div>
+    <div className="min-w-0 break-words">
       <div className="text-xs font-medium text-zinc-600">{t.senderHeading}</div>
       <div className="mt-2 whitespace-pre-wrap font-medium">{invoice.sender.name}</div>
       <div className="whitespace-pre-wrap text-zinc-700">{invoice.sender.address}</div>
@@ -29,7 +30,7 @@ export function MinimalInvoice({ invoice, currency, locale, logoDataUrl }: { inv
   );
 
   const recipientBlock = (
-    <div>
+    <div className="min-w-0 break-words">
       <div className="text-xs font-medium text-zinc-600">{t.recipientHeading}</div>
       {invoice.recipient.salutation && (
         <div className="mt-2 whitespace-pre-wrap text-zinc-700">{invoice.recipient.salutation}</div>

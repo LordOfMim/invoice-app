@@ -121,9 +121,9 @@
     display: none !important;
   }
 
-  /* In a narrow window the sticky view switch (about 3.6rem) also takes height from the preview's scroll area. */
-  .invoice-narrow-switch ~ .invoice-workspace .invoice-preview-frame {
-    max-height: calc(100dvh - var(--shell-header, 3.5rem) - 11.75rem);
+  /* The invoice workspace's task bar sticks above the preview as well and takes its height from the scroll area. */
+  .invoice-task-bar ~ .invoice-workspace .invoice-preview-frame {
+    max-height: calc(100dvh - var(--shell-header, 3.5rem) - var(--task-bar, 3.5rem) - 8.25rem);
   }
 }
 

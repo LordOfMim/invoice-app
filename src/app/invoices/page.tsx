@@ -2,7 +2,7 @@
 
 import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Button } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { SearchInput } from "@/components/ui/Input";
 import { Field } from "@/components/ui/Field";
 import { Select } from "@/components/ui/Select";
@@ -80,7 +80,7 @@ function InvoicesLoading({ language }: { language: Language }) {
 }
 
 export default function InvoicesPage() {
-  // The status filter comes from the address (`?status=overdue` from the overview), which is only known in the browser.
+  // The status filter comes from the address (`?status=overdue` from the start page), which is only known in the browser.
   return (
     <Suspense fallback={<InvoicesLoading language="de" />}>
       <InvoicesDirectory />
@@ -267,6 +267,8 @@ function InvoicesDirectory() {
       <PageHeader
         title={t(language, "invoices.title")}
         description={de ? "Alle Rechnungen. Öffnen Sie eine, um sie zu bearbeiten, als PDF zu speichern oder zu versenden." : "All invoices. Open one to edit it, save it as PDF or send it."}
+        // The rare task that belongs to this list: the invoices of a period for the tax advisor (also under Verwaltung).
+        actions={total > 0 ? <LinkButton href="/export">{de ? "Export für die Steuer" : "Tax export"}</LinkButton> : undefined}
       />
 
       {total === 0 ? (

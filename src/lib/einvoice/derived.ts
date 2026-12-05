@@ -53,9 +53,58 @@ export function firstPhone(text: string | undefined): string | undefined {
 
 const filled = (value: string | undefined) => (value ?? "").trim();
 
+const sameEmail = (a: string | undefined, b: string | undefined) => !!filled(a) && filled(a).toLowerCase() === filled(b).toLowerCase();
+
 /**
- * The details of one side as the E-Rechnung uses them: what was entered in the E-Rechnung tab, completed from the
- * invoice's own address and contact lines. `derived` lists the keys that came from those lines.
+ * The recipient's e-mail is entered once, in the contact lines the invoice prints; the e-invoice reads it from there
+ * (`effectiveParty`). A customer profile's e-mail is kept as a value of its own only where it is not already the
+ * first e-mail of those lines, e.g. an address for invoices that the printed contact does not show.
+ */
+export function profileEInvoiceEmail(customer: { email?: string; contact?: string }): string | undefined {
+  const email = filled(customer.email);
+  return email && !sameEmail(email, firstEmail(customer.contact)) ? email : undefined;
+}
+
+/**
+ * Where the e-mail the e-invoice goes to comes from, as the recipient area shows it: the contact lines (also an
+ * e-invoice value that is the same address, e.g. a copy kept by 1.4/1.5 – it follows the lines, see `withContact`),
+ * the customer profile, or a value of its own that differs from both. Only `own` (and `none`) needs an input of its
+ * own; the others are one line, so the same address never stands in two fields.
+ */
+export function buyerEmailSource(invoice: Pick<Invoice, "recipient" | "einvoice">, profileEmail?: string): { email?: string; source: "lines" | "profile" | "own" | "none" } {
+  const explicit = filled(invoice.einvoice?.buyer?.email);
+  const lines = firstEmail(invoice.recipient.contact);
+  if (!explicit) return lines ? { email: lines, source: "lines" } : { source: "none" };
+  if (sameEmail(explicit, lines)) return { email: explicit, source: "lines" };
+  if (sameEmail(explicit, profileEmail)) return { email: explicit, source: "profile" };
+  return { email: explicit, source: "own" };
+}
+
+/**
+ * New contact lines for one side. Invoices from 1.4 and 1.5 often carry the e-mail of those lines a second time as an
+ * e-invoice value of its own (taken over from the customer profile or the company settings). Such a copy follows when
+ * the e-mail is changed in the lines, so PDF and e-invoice show the same address. An e-mail or electronic address
+ * entered as a deviation (different from the lines, or with no e-mail in them) stays as it is.
+ */
+export function withContact<T extends Pick<Invoice, "sender" | "recipient" | "einvoice">>(invoice: T, side: "seller" | "buyer", contact: string): T {
+  const lines = side === "seller" ? "sender" : "recipient";
+  const next: T = { ...invoice, [lines]: { ...invoice[lines], contact } };
+  const explicit = invoice.einvoice?.[side];
+  const before = firstEmail(invoice[lines].contact);
+  if (!explicit || !before || sameEmail(before, firstEmail(contact))) return next;
+  const party: EInvoiceParty = { ...explicit };
+  const copiedEmail = sameEmail(party.email, before);
+  const copiedAddress = sameEmail(party.electronicAddress, before) && (!filled(party.electronicAddressScheme) || party.electronicAddressScheme === "EM");
+  if (!copiedEmail && !copiedAddress) return next;
+  if (copiedEmail) delete party.email;
+  if (copiedAddress) { delete party.electronicAddress; delete party.electronicAddressScheme; }
+  return { ...next, einvoice: { ...invoice.einvoice, [side]: party } };
+}
+
+/**
+ * The details of one side as the E-Rechnung uses them: an explicit E-Rechnung value (older documents: the former
+ * E-Rechnung tab) wins, the rest is completed from the invoice's own address and contact lines. `derived` lists the
+ * keys that came from those lines.
  */
 export function effectiveParty(invoice: Pick<Invoice, "sender" | "recipient" | "einvoice">, side: "seller" | "buyer"): { party: EInvoiceParty; derived: Set<keyof EInvoiceParty> } {
   const explicit: EInvoiceParty = invoice.einvoice?.[side] ?? {};
