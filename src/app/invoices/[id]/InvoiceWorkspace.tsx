@@ -259,7 +259,7 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const splitRef = useRef<boolean | null>(null);
   /** The field last edited and where the page stood when the narrow window switched to the preview. */
   const lastField = useRef<HTMLElement | null>(null);
-  const formPlace = useRef<{ top: number; field: HTMLElement | null } | null>(null);
+  const formPlace = useRef<{ top: number; field: HTMLElement | null; fieldTop: number | null } | null>(null);
   useLayoutEffect(() => {
     const element = workspace.current;
     if (!element) return;
@@ -550,18 +550,42 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
     : (long ? `${count === 1 ? "1 Angabe" : `${count} Angaben`} offen` : `${count} offen`);
   const readyText = format === "pdf" || isQuote ? "Bereit als PDF" : `Bereit für ${OUTPUT_LABEL[format]}`;
   const message = [notice, output.message].filter((entry): entry is Notice => !!entry);
+  /** The field being edited, also when the pointer is already on the switch (a click moves the focus to it). */
+  const noteField = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.matches("input, select, textarea") && active.closest("#invoice-inputs")) lastField.current = active;
+  };
   const showNarrow = (next: "form" | "preview") => {
     if (next === "preview") {
-      // The way back from the preview returns to the same place: the scroll position and the field last edited.
-      formPlace.current = { top: document.scrollingElement?.scrollTop ?? 0, field: lastField.current };
+      // The way back from the preview returns to the same place: the field last edited where it stood on screen (or
+      // the scroll position without one), and the focus in it when it was in sight.
+      noteField();
+      const field = lastField.current?.isConnected ? lastField.current : null;
+      const fieldTop = field ? field.getBoundingClientRect().top : null;
+      formPlace.current = { top: document.scrollingElement?.scrollTop ?? 0, field: fieldTop !== null && fieldTop >= 0 && fieldTop < window.innerHeight ? field : null, fieldTop };
     }
     setView(next);
     window.history.replaceState(null, "", `#${next === "preview" ? PREVIEW_HASH : current}`);
     const place = next === "form" ? formPlace.current : null;
     if (place) {
+      const restore = () => {
+        const scroller = document.scrollingElement;
+        if (!scroller) return;
+        if (place.field?.isConnected && place.fieldTop !== null) scroller.scrollTop += place.field.getBoundingClientRect().top - place.fieldTop;
+        else scroller.scrollTop = place.top;
+      };
       requestAnimationFrame(() => {
-        document.scrollingElement?.scrollTo({ top: place.top });
+        restore();
         if (place.field?.isConnected) place.field.focus({ preventScroll: true });
+        // Text areas take their height again once shown; correct a few times more until the user scrolls or types.
+        let touched = false;
+        const touch = () => { touched = true; };
+        const inputs = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
+        inputs.forEach((name) => window.addEventListener(name, touch, { passive: true }));
+        [120, 300, 600].forEach((delay, index, all) => window.setTimeout(() => {
+          if (!touched) restore();
+          if (index === all.length - 1) inputs.forEach((name) => window.removeEventListener(name, touch));
+        }, delay));
       });
     }
   };
@@ -701,6 +725,7 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
                 type="button"
                 aria-pressed={view === "preview"}
                 aria-controls={view === "form" ? "invoice-live-preview" : "invoice-inputs"}
+                onPointerDown={view === "form" ? noteField : undefined}
                 onClick={() => showNarrow(view === "form" ? "preview" : "form")}
                 className="min-h-9 shrink-0 rounded-sm bg-surface-muted px-3 font-sans text-base font-medium text-ink outline-none hover:text-ink-body focus-visible:ring-2 focus-visible:ring-ring/50"
               >

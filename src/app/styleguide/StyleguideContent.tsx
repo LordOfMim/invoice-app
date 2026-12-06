@@ -349,6 +349,8 @@ export function StyleguideContent() {
               label="Weitere Aktionen für die Musterrechnung"
               items={[
                 { kind: "link", label: "Öffnen", href: "#knoepfe" },
+                // An entry that moves the focus keeps it there (the menu does not hand it back to its button).
+                { label: "Zahlung erfassen", onSelect: () => requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("styleguide-payment")?.focus())) },
                 { label: "Duplizieren", onSelect: () => undefined },
                 { label: "Zahlungserinnerung schreiben", onSelect: () => undefined },
                 { kind: "separator" },
@@ -356,6 +358,7 @@ export function StyleguideContent() {
               ]}
             />
           </div>
+          <div className="w-60"><Input id="styleguide-payment" inputMode="decimal" aria-label="Zahlungsbetrag (Ziel von „Zahlung erfassen“ im Menü)" placeholder="Betrag" /></div>
           <div className="flex flex-wrap items-center gap-3">
             <Button size="sm">Zeilenaktion</Button>
             <LinkButton size="sm" href="#knoepfe">Zahlungserinnerung</LinkButton>
