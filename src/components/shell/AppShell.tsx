@@ -232,6 +232,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { adapter, settings } = usePersistedSettings();
   const language = settings?.language ?? "de";
   const uiScale = settings?.uiScale ?? "normal";
+  const appearance = settings?.appearance ?? "standard";
   const loaded = settings !== null;
 
   // Text size of the app chrome; documents keep their own sizes (globals.css).
@@ -242,6 +243,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     else root.dataset.uiScale = uiScale;
     try { localStorage.setItem("helferlein:ui-scale", uiScale); } catch { /* only avoids a flash on the next load */ }
   }, [uiScale, loaded]);
+
+  // Darstellung: „Standard“ (white page) or „Ruhig“ (a quiet grey page behind white work surfaces, platform-theme.css).
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!loaded) return;
+    if (appearance === "calm") root.dataset.appearance = "calm";
+    else delete root.dataset.appearance;
+    try { localStorage.setItem("helferlein:appearance", appearance); } catch { /* only avoids a flash on the next load */ }
+  }, [appearance, loaded]);
 
   // Recurring invoices and the weekly backup, once the data is there.
   useEffect(() => {
@@ -330,7 +340,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <CrumbContext.Provider value={setObjectLabel}>
-      <div className="app-frame flex min-h-dvh bg-surface">
+      <div className="app-frame flex min-h-dvh bg-page">
         <a
           href="#inhalt"
           className="no-print sr-only rounded-md bg-surface px-3 py-2 font-sans text-lg font-medium text-ink focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:shadow-high"
@@ -339,7 +349,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </a>
         <Sidebar groups={groups} active={item} pathname={pathname} label={de ? "Hauptnavigation" : "Main navigation"} badges={badges} language={language} />
         <div className="app-main-column flex min-w-0 flex-1 flex-col">
-          <header data-shell-header="" className="no-print sticky top-0 z-30 flex h-(--shell-header) shrink-0 items-center gap-3 border-b border-line bg-surface px-(--page-inline)">
+          <header data-shell-header="" className="no-print sticky top-0 z-30 flex h-(--shell-header) shrink-0 items-center gap-3 border-b border-line bg-page px-(--page-inline)">
             <MobileNav
               key={pathname}
               badges={badges}

@@ -23,7 +23,7 @@ const robotoMono = localFont({
   variable: "--font-roboto-mono",
 });
 
-const UI_SCALE_SCRIPT = `try{var s=localStorage.getItem("helferlein:ui-scale");if(s==="large"||s==="xlarge")document.documentElement.setAttribute("data-ui-scale",s)}catch(e){}`;
+const UI_SCALE_SCRIPT = `try{var s=localStorage.getItem("helferlein:ui-scale");if(s==="large"||s==="xlarge")document.documentElement.setAttribute("data-ui-scale",s);if(localStorage.getItem("helferlein:appearance")==="calm")document.documentElement.setAttribute("data-appearance","calm")}catch(e){}`;
 
 export const metadata: Metadata = {
   title: "Helferlein",
@@ -40,10 +40,10 @@ export default function RootLayout({
   return (
     <html lang="de" className={`${inter.variable} ${robotoMono.variable}`} suppressHydrationWarning>
       <head>
-        {/* The chosen text size applies before the first paint; the app shell keeps this copy in step with the settings. */}
+        {/* The chosen text size and appearance apply before the first paint; the app shell keeps this copy in step with the settings. */}
         <script dangerouslySetInnerHTML={{ __html: UI_SCALE_SCRIPT }} />
       </head>
-      <body className="min-h-dvh bg-surface font-sans text-ink antialiased">
+      <body className="min-h-dvh bg-page font-sans text-ink antialiased">
         <StorageBoundary><AppShell>{children}</AppShell></StorageBoundary>
       </body>
     </html>

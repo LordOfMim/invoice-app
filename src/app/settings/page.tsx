@@ -14,7 +14,7 @@ import { LoadingState, Page, PageHeader, StatusNote } from "@/components/ui/Layo
 import { Select } from "@/components/ui/Select";
 import { StatusPill } from "@/components/ui/Status";
 import { Textarea } from "@/components/ui/Textarea";
-import type { AppSettings, EInvoiceDetails, EInvoiceParty, InvoiceTemplateId, Language, UiScale } from "@/lib/domain";
+import type { AppAppearance, AppSettings, EInvoiceDetails, EInvoiceParty, InvoiceTemplateId, Language, UiScale } from "@/lib/domain";
 import { formatIban } from "@/lib/documents";
 import { ibanChecksumValid, splitPostalAddress } from "@/lib/einvoice";
 import { createDefaultTextsDe } from "@/lib/defaults";
@@ -35,6 +35,12 @@ import type { StorageAdapter } from "@/lib/storage/types";
  */
 
 type SectionLink = { id: string; label: string; open?: () => void };
+
+/** Darstellung of the app (platform-theme.css): „Standard“ is the design as it ships, „Ruhig“ an optional quiet page. */
+const APPEARANCES: readonly { value: AppAppearance; de: string; en: string; hintDe: string; hintEn: string }[] = [
+  { value: "standard", de: "Standard", en: "Standard", hintDe: "Weiße Seiten, wie Helferlein ausgeliefert wird.", hintEn: "White pages, as Helferlein ships." },
+  { value: "calm", de: "Ruhig", en: "Calm", hintDe: "Ein leicht getönter, ruhiger Hintergrund; Eingabefelder, Karten und PDF bleiben weiß und heben sich ab.", hintEn: "A quiet tinted background; fields, cards and the PDF stay white and stand out." },
+];
 
 /**
  * The group being read: the last one whose top has passed a line a little below the sticky header; at the very
@@ -163,7 +169,7 @@ function SettingsForm({ adapter, settings }: { adapter: StorageAdapter; settings
     { id: "logo", label: de ? "Logo" : "Logo" },
     { id: "fusszeile", label: de ? "Fußzeile" : "Footer" },
     { id: "texte", label: de ? "Rechnungstexte" : "Invoice texts" },
-    { id: "app", label: de ? "Schrift und Sprache" : "Text size and language" },
+    { id: "app", label: de ? "Darstellung und Sprache" : "Appearance and language" },
   ];
   const currentSection = useCurrentSection(sections.map((section) => section.id));
 
@@ -392,7 +398,26 @@ function SettingsForm({ adapter, settings }: { adapter: StorageAdapter; settings
               </div>
             </FormSection>
 
-            <FormSection id="app" title={de ? "Schrift und Sprache" : "Text size and language"} description={de ? "Für die App selbst. Rechnungen und PDFs bleiben unverändert." : "For the app itself. Invoices and PDFs stay unchanged."}>
+            <FormSection id="app" title={de ? "Darstellung und Sprache" : "Appearance and language"} description={de ? "Für die App selbst. Rechnungen und PDFs bleiben unverändert." : "For the app itself. Invoices and PDFs stay unchanged."}>
+              <fieldset className="flex flex-col gap-1 @md:col-span-2">
+                <legend className="mb-1.5 font-sans text-base font-medium tracking-snug text-ink-secondary">{t(language, "settings.appearance")}</legend>
+                {APPEARANCES.map((choice) => (
+                  <label key={choice.value} className="flex min-h-10 cursor-pointer items-start gap-2.5 py-1.5 font-sans text-lg tracking-snug text-ink">
+                    <input
+                      type="radio"
+                      name="appearance"
+                      value={choice.value}
+                      checked={(settings.appearance ?? "standard") === choice.value}
+                      onChange={() => updateSettings(adapter, (prev) => ({ ...prev, appearance: choice.value === "standard" ? undefined : choice.value }))}
+                      className="mt-1 size-4 shrink-0 cursor-pointer accent-ink"
+                    />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="font-medium">{de ? choice.de : choice.en}</span>
+                      <span className="font-sans text-base tracking-snug text-ink-muted">{de ? choice.hintDe : choice.hintEn}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
               <Field label={de ? "Schriftgröße der App" : "App text size"} hint={de ? "Größere Schrift für Menüs, Listen und Eingabefelder." : "Larger text for menus, lists and fields."}>
                 <Select value={settings.uiScale ?? "normal"} onChange={(e) => updateSettings(adapter, (prev) => ({ ...prev, uiScale: e.target.value === "normal" ? undefined : e.target.value as UiScale }))}>
                   <option value="normal">Normal</option>

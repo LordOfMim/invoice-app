@@ -54,7 +54,8 @@ Sprunglink „Zum Inhalt springen“ und `usePageCrumb`.
 | `ink-soft` | leise Marken neben einer Bezeichnung | `#787878` |
 | `ink-faint` | Platzhalter (3,5 : 1) | `#8a8a8a` |
 | `ink-disabled` | text-quaternary | `#b4b4b4` |
-| `surface` | bg-base (Seite, Kopfleiste, Karten) | `#ffffff` |
+| `surface` | bg-base (Karten, Felder, Menüs, Dialoge) | `#ffffff` |
+| `page` | Seite hinter der Arbeit: `body`, Rahmen, Kopfleiste, Aufgabenleiste der Rechnung | `#ffffff` („Ruhig“: `#f5f5f3`) |
 | `surface-rail` | Seitenleiste | `#f9f9f9` |
 | `surface-subtle` | Zeile unter dem Zeiger, Leerzustand | `#f9f9fa` |
 | `surface-muted` | fill-secondary (Spur der Segmentsteuerung) | `#f3f3f4` |
@@ -178,6 +179,12 @@ Status steht immer als Wort; die Farbe wiederholt nur, was das Wort sagt.
     `src/components/templates`) sind Kundendokumente und behalten ihre bisherige Schrift und Gestaltung.
 11. **Kopfleiste deckend.** Keine Unschärfe hinter der Kopfleiste (keine dauerhafte GPU-Last).
 12. **Rot für Löschen.** Rote Knöpfe `danger-solid` (5 : 1 mit weißer Schrift), nur im Löschdialog.
+13. **Darstellung „Ruhig“ (wählbar, seit 1.5.1).** Einstellungen → Allgemein → Darstellung. Standard bleibt das Design
+    oben (weiße Seite). „Ruhig“ setzt `data-appearance="calm"` am Wurzelelement: Die Seite (`page`) wird ein ruhiges,
+    warmes Grau `#f5f5f3`, Karten, Felder, Menüs, Dialoge und die PDF bleiben weiß und heben sich ab. Seitenleiste,
+    Zeile unter dem Zeiger, gewählte und gedrückte Töne, Entwurfsgrau und Haarlinie gehen eine Stufe mit; `ink-soft`
+    wird `#6e6e6e`, damit leise Marken auch auf Grau 4,5 : 1 halten. Kein eigenes Theme, keine Animation; gespeichert
+    in `settings.appearance` (neuer, optionaler Schlüssel, ältere Versionen lesen die Daten unverändert).
 
 ## Tastenkürzel
 

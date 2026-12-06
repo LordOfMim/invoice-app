@@ -45,6 +45,8 @@
   --color-surface-muted: #f3f3f4;
   --color-surface-selected: #ececed;
   --color-surface-pressed: #e5e5e6;
+  /* The page behind the work (body, frame, header, sticky bars): white in „Standard“, see „Ruhig“ below. */
+  --color-page: #ffffff;
 
   /* Lines: one hairline colour (stroke-primary) and a stronger one only for axes, thresholds and marks. */
   --color-line: #e8e8e8;
@@ -186,6 +188,24 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/*
+ * Darstellung „Ruhig“ (Einstellungen → Allgemein → Darstellung, since 1.5.1; docs/design-reference.md): the page
+ * behind the work turns a quiet warm grey, the work surfaces (cards, fields, menus, dialogs, the PDF) stay white and
+ * stand out. Hover, recessed and selected tones and the hairline step down with the page so they still read; the
+ * quiet text step is a little darker to keep 4.5:1 on the grey. „Standard“ keeps every value above.
+ */
+:root[data-appearance="calm"] {
+  --color-page: #f5f5f3;
+  --color-surface-rail: #eeeeeb;
+  --color-surface-subtle: #f0f0ed;
+  --color-surface-muted: #ebebe8;
+  --color-surface-selected: #e4e4e1;
+  --color-surface-pressed: #dcdcd9;
+  --color-neutral-tint: #e8e8e5;
+  --color-line: #e2e2de;
+  --color-ink-soft: #6e6e6e;
 }
 
 /* Frame measures (docs/design-reference.md, „Rahmen“). */

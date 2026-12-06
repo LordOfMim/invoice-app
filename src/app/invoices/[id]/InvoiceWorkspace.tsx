@@ -669,7 +669,7 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
 
       {/* The task bar: anchors with their state, the readiness (opens the overview), the view switch in narrow
           windows and the one main action. It stays below the top bar; its messages stay with it. */}
-      <div ref={bar} onKeyDown={onBarKey} className="invoice-task-bar no-print @container/bar sticky top-(--shell-header) z-20 -mx-(--page-inline) mt-4 border-b border-line bg-surface px-(--page-inline)">
+      <div ref={bar} onKeyDown={onBarKey} className="invoice-task-bar no-print @container/bar sticky top-(--shell-header) z-20 -mx-(--page-inline) mt-4 border-b border-line bg-page px-(--page-inline)">
         <div className="flex min-h-13 items-center gap-3 py-1.5">
           {/* Anchors scroll sideways when the bar is short of room; the fading edge says there is more. */}
           <nav
