@@ -9,7 +9,7 @@ const { isValidPersistedData } = require('../../electron/storage-validation.cjs'
 
 const load = createLoader();
 const { withCustomer, profileComparison, applyProfileFields } = load('src/lib/recipient.ts');
-const { buyerEmailSource, effectiveParty, mailRecipient, withContact, profileEInvoiceEmail } = load('src/lib/einvoice/derived.ts');
+const { buyerEmailSource, effectiveParty, mailRecipient, withAddress, withContact, profileEInvoiceEmail } = load('src/lib/einvoice/derived.ts');
 const { prepareEInvoice } = load('src/lib/einvoice/index.ts');
 const readiness = load('src/lib/einvoice/readiness.ts');
 
@@ -167,6 +167,46 @@ test('choosing the same customer again overwrites nothing; the profile changes a
   assert.equal(other.einvoice.output, undefined);
   assert.equal(other.einvoice.buyerReference, '04011000-1234512345-06');
   assert.equal(other.einvoice.iban, 'DE02120300000000202051', 'own bank details stay');
+});
+
+test('a structured address copied into the e-invoice follows the address lines, a deviating one stays', () => {
+  // Audit N7: a duplicate of an older invoice whose E-Rechnung tab held the address a second time. Taking the new
+  // address over from the profile changed the printed lines only; the XML kept „Rathausplatz 1“.
+  const copy = { street: 'Rathausplatz 1', postalCode: '12345', city: 'Musterstadt', countryCode: 'DE' };
+  const old = invoice({ customerId: 'b', recipient: { name: bezirksamt.name, address: bezirksamt.address, contact: bezirksamt.contact }, einvoice: { ...invoice().einvoice, buyer: { ...copy, vatId: 'DE298765431' }, buyerReference: bezirksamt.buyerReference } });
+  const moved = { ...bezirksamt, address: 'Rathausplatz 2\n12345 Musterstadt' };
+  const offered = profileComparison(old, moved);
+  assert.deepEqual(offered.map((entry) => [entry.key, entry.kind]), [['address', 'conflict']]);
+  const applied = applyProfileFields(old, moved, ['address']);
+  assert.equal(applied.recipient.address, 'Rathausplatz 2\n12345 Musterstadt');
+  assert.deepEqual(applied.einvoice.buyer, { vatId: 'DE298765431' }, 'the copy is gone, the VAT ID stays');
+  const party = effectiveParty(applied, 'buyer').party;
+  assert.deepEqual([party.street, party.postalCode, party.city, party.countryCode], ['Rathausplatz 2', '12345', 'Musterstadt', 'DE']);
+  const prepared = prepareEInvoice({ ...applied, invoiceNumber: '2026-040' }, 'xrechnung');
+  assert.equal(prepared.ok, true, JSON.stringify(prepared.errors));
+  assert.equal(prepared.document.buyer.street, 'Rathausplatz 2', 'the XML carries the new street');
+  assert.deepEqual(profileComparison(applied, moved), [], 'nothing left to compare');
+
+  // Typed by hand, keystroke by keystroke: the same.
+  let typed = old;
+  for (const text of ['Rathausplatz ', 'Rathausplatz 2', 'Rathausplatz 2\n12345 Musterstadt']) typed = withAddress(typed, 'buyer', text);
+  assert.equal(effectiveParty(typed, 'buyer').party.street, 'Rathausplatz 2');
+  // A change that reads the same (spaces) keeps the stored values untouched.
+  assert.equal(withAddress(old, 'buyer', 'Rathausplatz 1 \n12345  Musterstadt').einvoice, old.einvoice);
+
+  // A structured address entered as a deviation (a P.O. box for invoices) stays as a whole.
+  const box = invoice({ recipient: { name: bezirksamt.name, address: bezirksamt.address, contact: '' }, einvoice: { ...invoice().einvoice, buyer: { street: 'Postfach 12 34', postalCode: '12345', city: 'Musterstadt' } } });
+  assert.deepEqual(withAddress(box, 'buyer', 'Rathausplatz 2\n12345 Musterstadt').einvoice.buyer, box.einvoice.buyer);
+  // A country the lines did not state stays when the new lines do not state one either.
+  const vienna = invoice({ recipient: { name: 'Wiener Kunde', address: 'Ring 1\n1010 Wien', contact: '' }, einvoice: { ...invoice().einvoice, buyer: { street: 'Ring 1', postalCode: '1010', city: 'Wien', countryCode: 'AT' } } });
+  const viennaMoved = withAddress(vienna, 'buyer', 'Ring 3\n1010 Wien');
+  assert.deepEqual(viennaMoved.einvoice.buyer, { countryCode: 'AT' });
+  assert.equal(effectiveParty(viennaMoved, 'buyer').party.street, 'Ring 3');
+  // The sender side behaves the same.
+  const seller = invoice({ einvoice: { ...invoice().einvoice, seller: { ...invoice().einvoice.seller, street: 'Musterstraße 12', postalCode: '12345', city: 'Musterstadt' } } });
+  const sellerMoved = withAddress(seller, 'seller', 'Werkstattweg 4\n12345 Musterstadt');
+  assert.equal(effectiveParty(sellerMoved, 'seller').party.street, 'Werkstattweg 4');
+  assert.equal(sellerMoved.einvoice.seller.taxId, '12/345/67890', 'tax number untouched');
 });
 
 // ── Readiness per output ─────────────────────────────────────────────────────────────────────────────────────────

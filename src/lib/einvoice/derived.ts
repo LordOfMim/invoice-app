@@ -154,6 +154,35 @@ export function withContact<T extends Pick<Invoice, "sender" | "recipient" | "ei
   return { ...next, einvoice: { ...invoice.einvoice, [side]: party } };
 }
 
+const ADDRESS_KEYS = ["street", "addressLine2", "addressLine3", "postalCode", "city", "countryCode"] as const;
+
+const sameText = (a: string | undefined, b: string | undefined) => !!filled(a) && filled(a).replace(/\s+/g, " ").toLowerCase() === filled(b).replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * New address lines for one side. Invoices from 1.4 and 1.5 (and their duplicates) often carry the structured address
+ * a second time as e-invoice values of their own: the street, postal code and city read from the address lines when
+ * the former E-Rechnung tab was filled. Such a copy follows when the address lines change – by hand or when the
+ * address is taken over from the customer profile – so PDF and e-invoice show the same address. A structured address
+ * entered as a deviation (a part that differs from what the previous lines say) stays as it is, as a whole; so does a
+ * country the lines did not state (e.g. from the customer profile).
+ */
+export function withAddress<T extends Pick<Invoice, "sender" | "recipient" | "einvoice">>(invoice: T, side: "seller" | "buyer", address: string): T {
+  const lines = side === "seller" ? "sender" : "recipient";
+  const next: T = { ...invoice, [lines]: { ...invoice[lines], address } };
+  const explicit = invoice.einvoice?.[side];
+  if (!explicit) return next;
+  const before = splitPostalAddress(invoice[lines].address);
+  const after = splitPostalAddress(address);
+  if (ADDRESS_KEYS.every((key) => filled(before[key]) === filled(after[key]))) return next;
+  // A copied country only gives way to one the new lines state; without it the e-invoice would lose its country.
+  const copied = ADDRESS_KEYS.filter((key) => sameText(explicit[key], before[key]) && (key !== "countryCode" || filled(after.countryCode)));
+  const own = ADDRESS_KEYS.filter((key) => key !== "countryCode" && filled(explicit[key]) && !copied.includes(key));
+  if (!copied.length || own.length) return next;
+  const party: EInvoiceParty = { ...explicit };
+  for (const key of copied) delete party[key];
+  return { ...next, einvoice: { ...invoice.einvoice, [side]: party } };
+}
+
 /**
  * The details of one side as the E-Rechnung uses them: an explicit E-Rechnung value (older documents: the former
  * E-Rechnung tab) wins, the rest is completed from the invoice's own address and contact lines. `derived` lists the

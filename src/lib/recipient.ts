@@ -2,7 +2,7 @@ import type { AppSettings, Customer, EInvoiceParty, Invoice, Product, RecipientS
 import { addDays } from "@/lib/date";
 import { dueDateFor } from "@/lib/defaults";
 import { switchReverseCharge } from "@/lib/documents";
-import { firstEmail, profileEInvoiceEmail, withContact } from "@/lib/einvoice/derived";
+import { firstEmail, profileEInvoiceEmail, withAddress, withContact } from "@/lib/einvoice/derived";
 
 /*
  * Taking a customer's details into a document, the same way everywhere (the customer picker, „Rechnung schreiben“ on
@@ -112,7 +112,7 @@ const FIELDS: readonly FieldSpec[] = [
     key: "address", label: "Adresse",
     profile: (customer) => customer.address ?? "",
     read: (document) => document.recipient.address ?? "",
-    write: (document, value) => ({ ...document, recipient: { ...document.recipient, address: value } }),
+    write: (document, value) => withAddress(document, "buyer", value),
     display: (value) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(", "),
   },
   {

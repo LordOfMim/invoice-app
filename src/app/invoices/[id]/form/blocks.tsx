@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { cn } from "@/components/platform/lib/cn";
 import type { EInvoiceDetails, EInvoiceParty } from "@/lib/domain";
 import { updateSettings } from "@/lib/storage/store";
-import { buyerEmailSource, derivedPaymentTerms, effectiveParty, paymentTermsConflict, postalAddressLine, suggestedExemptionReason, unitCodeFor, withContact } from "@/lib/einvoice";
+import { buyerEmailSource, derivedPaymentTerms, effectiveParty, paymentTermsConflict, postalAddressLine, suggestedExemptionReason, unitCodeFor, withAddress, withContact } from "@/lib/einvoice";
 import { displayValue, profileVatId, type ComparisonEntry, type ProfileFieldKey } from "@/lib/recipient";
 import { AREA_LABEL, OUTPUT_LABEL, type OpenItem, type OutputChoice } from "@/lib/einvoice/readiness";
 import { DocumentDetails } from "../DocumentDetails";
@@ -129,7 +129,7 @@ export function RecipientArea({ headingLevel = 2, title }: { headingLevel?: 2 | 
           <Input value={invoice.recipient.name} onChange={(event) => save({ ...invoice, recipient: { ...invoice.recipient, name: event.target.value } })} />
         </Field>
         <Field label="Adresse" id={fieldId("recipient.address")} error={errorAt("recipient.address")} hint={read && kind === "invoice" ? `In der E-Rechnung: ${read}` : undefined}>
-          <Textarea rows={3} value={invoice.recipient.address} placeholder={"Straße Hausnummer\nPLZ Ort"} onChange={(event) => save({ ...invoice, recipient: { ...invoice.recipient, address: event.target.value } })} />
+          <Textarea rows={3} value={invoice.recipient.address} placeholder={"Straße Hausnummer\nPLZ Ort"} onChange={(event) => save(withAddress(invoice, "buyer", event.target.value))} />
         </Field>
         <Field label="Kontakt" id={fieldId("recipient.contact")} error={errorAt("recipient.contact")}>
           <Textarea rows={3} value={invoice.recipient.contact} onChange={(event) => save(withContact(invoice, "buyer", event.target.value))} />
@@ -514,7 +514,7 @@ export function SenderArea({ actions }: { actions?: ReactNode }) {
             <Input value={invoice.sender.name} onChange={(event) => save({ ...invoice, sender: { ...invoice.sender, name: event.target.value } })} />
           </Field>
           <Field label="Adresse" id={fieldId("sender.address")} error={errorAt("sender.address")}>
-            <Textarea rows={3} value={invoice.sender.address} onChange={(event) => save({ ...invoice, sender: { ...invoice.sender, address: event.target.value } })} />
+            <Textarea rows={3} value={invoice.sender.address} onChange={(event) => save(withAddress(invoice, "seller", event.target.value))} />
           </Field>
           <Field label="Kontakt" id={fieldId("sender.contact")} error={errorAt("sender.contact")}>
             <Textarea rows={3} value={invoice.sender.contact} onChange={(event) => save(withContact(invoice, "seller", event.target.value))} />
