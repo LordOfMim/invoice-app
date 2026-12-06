@@ -170,8 +170,9 @@ test('choosing the same customer again overwrites nothing; the profile changes a
 });
 
 test('a structured address copied into the e-invoice follows the address lines, a deviating one stays', () => {
-  // Audit N7: a duplicate of an older invoice whose E-Rechnung tab held the address a second time. Taking the new
-  // address over from the profile changed the printed lines only; the XML kept „Rathausplatz 1“.
+  // Found while re-checking audit H-2 (comparison after a profile change): a duplicate of an older invoice whose
+  // E-Rechnung tab held the address a second time. Taking the new address over from the profile changed the printed
+  // lines only; the XML kept „Rathausplatz 1“.
   const copy = { street: 'Rathausplatz 1', postalCode: '12345', city: 'Musterstadt', countryCode: 'DE' };
   const old = invoice({ customerId: 'b', recipient: { name: bezirksamt.name, address: bezirksamt.address, contact: bezirksamt.contact }, einvoice: { ...invoice().einvoice, buyer: { ...copy, vatId: 'DE298765431' }, buyerReference: bezirksamt.buyerReference } });
   const moved = { ...bezirksamt, address: 'Rathausplatz 2\n12345 Musterstadt' };
