@@ -21,7 +21,7 @@ import { isDraftInvoice } from "@/lib/calc";
 import { todayLocalISO } from "@/lib/date";
 import { declarationFromInvoice, lacksSellerDefaults, nextReminderLevel, reminderTitle, withSellerDefaults } from "@/lib/documents";
 import { loadDeclarationDefaults } from "@/lib/declarationDefaults";
-import { hasSellerTaxNumber, openByArea, OUTPUT_LABEL, type FormArea, type OpenItem } from "@/lib/einvoice/readiness";
+import { hasSellerTaxNumber, openByArea, OUTPUT_LABEL, type FormArea, type OpenItem, type OutputChoice } from "@/lib/einvoice/readiness";
 import { t } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
 import { logoUrl } from "@/lib/storage/files";
@@ -206,7 +206,7 @@ export function InvoiceWorkspace({ id, kind = "invoice" }: { id: string; kind?: 
   );
 }
 
-type Notice = { text: string; tone: "ok" | "error" | "info" };
+type Notice = { text: string; tone: "ok" | "error" | "info"; retry?: { label: string; run: () => void } };
 
 function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   state: InvoiceFormState;
@@ -487,7 +487,10 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
     const declaration = addDeclaration(adapter, declarationFromInvoice(invoice, loadDeclarationDefaults(adapter)));
     window.location.assign(`/fachunternehmer/${declaration.id}`);
   };
-  const mailLabel = output.mailAvailable ? "Per E-Mail senden" : "E-Mail vorbereiten";
+  const mailLabel = output.mailLabel;
+  // Both ways stay reachable: the mailbox („Per E-Mail senden“) and the computer's mail program (the way of 1.4).
+  const mailFormat: OutputChoice = isQuote || isDraft ? "pdf" : format;
+  const mailWhat = mailFormat === "pdf" ? "PDF" : OUTPUT_LABEL[mailFormat];
 
   const title = `${invoice.texts.documentTitle || (isQuote ? "Angebot" : "Rechnung")} ${invoice.invoiceNumber || "ohne Nummer"}`;
   const description = <Facts items={[
@@ -554,7 +557,8 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
               label="Weitere Aktionen"
               trigger="Weitere Aktionen"
               items={isQuote ? [
-                { label: output.mailAvailable ? "PDF per E-Mail senden" : "PDF per E-Mail vorbereiten", onSelect: () => { void output.mail("pdf"); } },
+                { label: output.mailAvailable ? "PDF per E-Mail senden" : "PDF im Mailprogramm öffnen", onSelect: () => { void output.mail("pdf"); } },
+                output.mailAvailable && output.programAvailable && { label: "PDF im Mailprogramm öffnen", onSelect: () => { void output.mail("pdf", "program"); } },
                 { label: t(language, "actions.duplicate"), onSelect: () => { const copy = duplicateQuoteById(adapter, invoice.id); if (copy) window.location.assign(`/quotes/${copy.id}`); } },
                 !convertedInvoice && { kind: "separator" },
                 !convertedInvoice && { kind: "label", label: "Antwort des Kunden" },
@@ -566,8 +570,9 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
               ] : [
                 isDraft && { label: output.busy === "pdf" ? "PDF wird erstellt …" : "Entwurf als PDF speichern", onSelect: () => { void output.savePdf(); } },
                 isIssued && format !== "pdf" && { label: "Als normale PDF speichern", onSelect: () => { void output.savePdf(); } },
-                secondAction !== "mail" && { label: format === "pdf" || isDraft ? (output.mailAvailable ? "PDF per E-Mail senden" : "PDF per E-Mail vorbereiten") : `${OUTPUT_LABEL[format]} per E-Mail`, onSelect: () => { void output.mail(isDraft ? "pdf" : format); } },
-                isIssued && format !== "pdf" && { label: output.mailAvailable ? "Normale PDF per E-Mail senden" : "Normale PDF per E-Mail vorbereiten", onSelect: () => { void output.mail("pdf"); } },
+                secondAction !== "mail" && { label: output.mailAvailable ? `${mailWhat} per E-Mail senden` : `${mailWhat} im Mailprogramm öffnen`, onSelect: () => { void output.mail(mailFormat); } },
+                output.mailAvailable && output.programAvailable && { label: `${mailWhat} im Mailprogramm öffnen`, onSelect: () => { void output.mail(mailFormat, "program"); } },
+                isIssued && format !== "pdf" && { label: output.mailAvailable ? "Normale PDF per E-Mail senden" : "Normale PDF im Mailprogramm öffnen", onSelect: () => { void output.mail("pdf"); } },
                 secondAction !== "payment" && !balance.isFullyPaid && { label: "Zahlung erfassen", onSelect: () => goTo("zahlung", PAYMENT_AMOUNT_ID) },
                 { label: t(language, "actions.duplicate"), onSelect: () => { const copy = duplicateInvoiceById(adapter, invoice.id); if (copy) window.location.assign(`/invoices/${copy.id}`); } },
                 !isDefaultInvoice && { label: t(language, "actions.setDefaultInvoice"), onSelect: () => updateSettings(adapter, (previous) => ({ ...previous, defaultInvoiceId: invoice.id })) },
@@ -675,7 +680,12 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
         <div role="status" aria-live="polite" className="empty:hidden">
           {message.length > 0 && (
             <div className="flex flex-col gap-0.5 border-t border-line py-2">
-              {message.map((entry) => <p key={entry.text} className={cn("font-sans text-base tracking-snug", entry.tone === "error" ? "text-danger-ink" : "text-ink-body")}>{entry.text}</p>)}
+              {message.map((entry) => (
+                <p key={entry.text} className={cn("font-sans text-base tracking-snug", entry.tone === "error" ? "text-danger-ink" : "text-ink-body")}>
+                  {entry.text}
+                  {entry.retry && <>{" "}<button type="button" className={LINK} onClick={entry.retry.run}>{entry.retry.label}</button></>}
+                </p>
+              ))}
             </div>
           )}
         </div>

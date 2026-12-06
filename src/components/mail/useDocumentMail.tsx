@@ -20,6 +20,8 @@ export function useDocumentMail(onSent: (result: Sent) => void): {
   composeWithPrint: (message: Message, filename: string) => Promise<void>;
   /** Opens the dialog with an attachment the desktop app already holds (a validated e-invoice). */
   composeWithAttachment: (message: Message, attachment: MailAttachmentRef) => void;
+  /** Opens the dialog with every file the document needs, already held by the desktop app. */
+  composeWithAttachments: (message: Message, attachments: MailAttachmentRef[]) => void;
   dialog: ReactNode;
 } {
   const mail = useSyncExternalStore(subscribeMail, getMailState, getServerMailState);
@@ -34,11 +36,13 @@ export function useDocumentMail(onSent: (result: Sent) => void): {
     setDraft({ ...message, attachments: [result.attachment] });
   }, []);
   const composeWithAttachment = useCallback((message: Message, attachment: MailAttachmentRef) => setDraft({ ...message, attachments: [attachment] }), []);
+  const composeWithAttachments = useCallback((message: Message, attachments: MailAttachmentRef[]) => setDraft({ ...message, attachments }), []);
 
   return {
     available,
     composeWithPrint,
     composeWithAttachment,
+    composeWithAttachments,
     dialog: <ComposeDialog draft={draft} onClose={() => setDraft(null)} onSent={(result) => { setDraft(null); onSent(result); }} />,
   };
 }

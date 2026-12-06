@@ -37,6 +37,8 @@ export type MailServer = { host: string; port: number; secure: boolean };
 export type MailAccount = { email: string; name: string; user: string; imap: MailServer; smtp: MailServer; signature: string };
 export type MailSuggestion = { provider: string; name: string; known: boolean; unsupported: boolean; note: string; imap: MailServer | null; smtp: MailServer | null };
 export type MailAttachmentRef = { id: string; name: string; size: number };
+/** How the mail program got the draft: Apple Mail, a .eml opened by the system, or a .eml shown in its folder. */
+export type ExternalDraft = { prepared: true; method: "apple-mail" | "eml-opened" | "eml-shown"; file?: string; attachments: { name: string; size: number }[] };
 export type MailList = { configured: boolean; email: string; inbox: MailSummary[]; sent: MailSummary[]; hasSentFolder: boolean; hasTrashFolder: boolean; lastSync: string; syncing: boolean; error: string; needsPassword: boolean; /** The provider refused the login at the last attempt. */ authFailed: boolean; /** The provider refused the login when a mail was to be sent. */ sendRefused?: boolean };
 type Failure = { ok: false; error?: string; field?: string; canceled?: boolean; /** Ids of attachments the desktop app no longer holds. */ missing?: string[] };
 type Result<T> = ({ ok: true } & T) | Failure;
@@ -55,6 +57,10 @@ export type MailApi = {
   /** Opens the file dialog. `held` are the attachments the draft already has: number and size are checked together with them. */
   attachFiles: (held: string[]) => Promise<Result<{ attachments: MailAttachmentRef[] }>>;
   attachPrint: (filename: string) => Promise<Result<{ attachment: MailAttachmentRef }>>;
+  /** Files the document carries (attachments folder, by reference); checked against their SHA-256 and held for a draft. */
+  attachStored?: (files: { file: { id: string; type: string; size: number }; name: string }[], held: string[]) => Promise<Result<{ attachments: MailAttachmentRef[] }>>;
+  /** „Im Mailprogramm öffnen“: the held files go into a new, unsent message of the computer's mail program. */
+  openExternalDraft?: (message: { to: string; cc?: string; subject: string; text: string; attachmentIds: string[] }) => Promise<Result<ExternalDraft>>;
   discardAttachments: (ids: string[]) => Promise<Result<object>>;
   /** Tells the desktop app that a draft with these attachments is still open, so it keeps them. `missing` names ids it no longer holds. */
   keepAttachments: (ids: string[]) => Promise<Result<{ missing?: string[] }>>;

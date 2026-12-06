@@ -14,6 +14,7 @@ const { isFileRef } = require(path.join(__dirname, 'file-refs.cjs'));
 const { isValidPersistedData } = require(path.join(__dirname, 'storage-validation.cjs'));
 const { MailService } = require(path.join(__dirname, 'mail-service.cjs'));
 const mailCore = require(path.join(__dirname, 'mail-core.cjs'));
+const { openExternalDraft } = require(path.join(__dirname, 'mail-draft.cjs'));
 
 const APP_DATA_KEY = 'invoice-app:v1';
 const RECOVERY_KEY_PREFIX = `${APP_DATA_KEY}:recovery`;
@@ -1278,6 +1279,49 @@ mailHandler('mail-attach-print', async (payload, event) => {
   const pdf = Buffer.from(await win.webContents.printToPDF({ marginsType: 0, printBackground: true, pageSize: 'A4' }));
   if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new Error('Die PDF konnte nicht erstellt werden.');
   return { ok: true, attachment: stageMailAttachment(safeDocumentFilename(payload?.filename, 'pdf'), pdf, 'application/pdf') };
+});
+
+// Files the invoice itself carries (its attachments folder, named by their SHA-256): read, checked against their id
+// by the file store and held for the draft like any other attachment. The window names them by reference only.
+mailHandler('mail-attach-stored', async payload => {
+  const draft = stagedIds(payload?.held);
+  const requested = (Array.isArray(payload?.files) ? payload.files : []).slice(0, mailCore.MAX_STAGED_ATTACHMENTS);
+  const files = requested.map(item => {
+    if (!isFileRef(item?.file)) throw mailCore.fieldError('Ungültige Dateikennung.', 'attachments');
+    return { file: item.file, name: mailFileName(item.name), size: item.file.size };
+  });
+  mailCore.checkAttachmentBudget(heldMailAttachments(draft), files);
+  const attachments = [];
+  try {
+    for (const { file, name } of files) {
+      attachments.push(stageMailAttachment(name, fileStore().read(file.id), file.type, [...draft, ...attachments.map(item => item.id)]));
+    }
+  } catch (error) {
+    for (const item of attachments) stagedMailAttachments.delete(item.id);
+    throw error?.userMessage ? error : mailCore.fieldError(`Ein Anhang der Rechnung konnte nicht gelesen werden: ${error?.message || 'unbekannter Fehler'} Es wurde nichts hinzugefügt.`, 'attachments');
+  }
+  return { ok: true, attachments };
+});
+
+// „Im Mailprogramm öffnen“: the held files go into a new, unsent message of the computer's mail program (Apple Mail
+// on a Mac, otherwise a complete .eml draft). Nothing is sent; no mailbox account is needed (mail-draft.cjs).
+mailHandler('mail-external-draft', async payload => {
+  const ids = stagedIds(payload?.attachmentIds);
+  stagedMailAttachments.claim(ids);
+  const staged = ids.map(id => stagedMailAttachments.get(id));
+  const missing = ids.filter((_id, index) => !staged[index]);
+  if (missing.length) throw Object.assign(mailCore.fieldError('Ein Anhang ist nicht mehr vorhanden. Bitte den Versand beim Dokument noch einmal starten.', 'attachments'), { missing });
+  const result = await openExternalDraft({
+    to: String(payload?.to ?? '').slice(0, 2000), cc: String(payload?.cc ?? '').slice(0, 2000),
+    subject: String(payload?.subject ?? '').slice(0, 900), text: String(payload?.text ?? '').slice(0, 200000),
+  }, staged.map(item => ({ filename: item.filename, contentType: item.contentType, bytes: item.bytes })), {
+    tempRoot: app.getPath('temp'),
+    runAppleScript: script => new Promise((resolve, reject) => execFile('osascript', ['-e', script], { timeout: 60000 }, error => (error ? reject(error) : resolve()))),
+    openPath: file => shell.openPath(file),
+    showItemInFolder: file => shell.showItemInFolder(file),
+  });
+  for (const id of ids) stagedMailAttachments.delete(id);
+  return { ...result, attachments: result.attachments.map(({ name, size }) => ({ name, size })) };
 });
 
 mailHandler('mail-attach-discard', async payload => {
