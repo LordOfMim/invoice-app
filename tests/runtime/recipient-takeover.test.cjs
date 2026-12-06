@@ -283,3 +283,47 @@ test('XML: street, LineTwo and BT-13 come from the document; the country of the 
   assert.match(xml, /<ram:BuyerReference>GH-BESTELL-4711<\/ram:BuyerReference>/);
   assert.throws(() => assertDocument({ ...prepared.document, orderReference: 'x'.repeat(201) }));
 });
+
+// ── Older versions read the new fields (storage-validation and store of v1.4.0/v1.4.1 from git, no git writes) ─────
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const root = path.resolve(__dirname, '../..');
+const REFS = { 'v1.4.0': '8de2ae8e54d19aa220667b26c6b061710695f37d', 'v1.4.1 (main)': '88818edebb89ac2d43c5362dab4ecbc9ba6b08b4' };
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'helferlein-takeover-'));
+process.on('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
+const git = (args) => { try { return execFileSync('git', args, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }); } catch { return null; } };
+function oldRelease(ref) {
+  const target = path.join(temp, ref.slice(0, 7));
+  const archive = git(['archive', ref, 'src/lib', 'electron']);
+  if (!archive) return null;
+  fs.mkdirSync(target, { recursive: true });
+  execFileSync('tar', ['-x', '-C', target], { input: archive });
+  const previous = process.cwd();
+  process.chdir(target);
+  try { return { validation: require(path.join(target, 'electron/storage-validation.cjs')), store: createLoader()('src/lib/storage/store.ts') }; } finally { process.chdir(previous); }
+}
+
+test('1.4.0 and 1.4.1 open data with every new optional field, and what 1.4.1 writes back opens here', (t) => {
+  const data = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/synthetic/dataset.json'), 'utf8'));
+  data.settings = { ...data.settings, appearance: 'calm' };
+  const customer = data.customers.find((entry) => entry.buyerReference) ?? data.customers[0];
+  Object.assign(customer, { countryCode: 'DE', preferredOutput: 'xrechnung', einvoiceAddress: 'e-rechnung@behoerde.example', einvoiceAddressScheme: 'EM', paymentTermDays: 30 });
+  const document = data.invoices.find((entry) => entry.customerId === customer.id) ?? data.invoices[0];
+  document.recipientSource = { customerId: customer.id, customerName: customer.name, takenAt: NOW, values: { name: customer.name } };
+  document.einvoice = { ...document.einvoice, orderReference: 'B-2026-77', buyer: { ...document.einvoice?.buyer, addressLine2: 'Haus C, 2. OG' } };
+  assert.equal(isValidPersistedData(data), true, 'this version');
+  const releases = Object.entries(REFS).map(([label, ref]) => [label, oldRelease(ref)]).filter(([, release]) => release);
+  if (releases.length < 2) { t.skip('git history of v1.4.0/v1.4.1 is not available'); return; }
+  for (const [label, { validation, store }] of releases) {
+    assert.equal(validation.isValidPersistedData(data), true, `${label} validation accepts the new fields`);
+    const parsed = store.parsePersistedData(JSON.stringify(data));
+    assert.ok(parsed, `${label} opens the data`);
+    assert.equal(parsed.invoices.length, data.invoices.length, `${label} keeps every invoice`);
+    // What the older version writes back (its canonical form) opens here and is still valid.
+    assert.equal(isValidPersistedData(JSON.parse(JSON.stringify(parsed))), true, `this version opens what ${label} wrote`);
+  }
+});
