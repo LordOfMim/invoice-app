@@ -213,6 +213,9 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
   const fieldError = (field: string) => (error?.field === field ? error.text : undefined);
   const generalError = error && !["to", "cc", "subject", "text"].includes(error.field) ? error.text : "";
   const loginRefused = error?.field === "auth";
+  // A failed send is reported below the attachments: it is brought into view, the text above stays as written.
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (generalError) errorBox.current?.scrollIntoView({ block: "nearest" }); }, [generalError]);
 
   return (
     <DialogContent
@@ -270,10 +273,13 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
           </div>
 
           {generalError && (
-            <StatusNote tone="error" role="alert" action={loginRefused ? <Button size="sm" disabled={busy !== null} onClick={checkMailbox}>Postfach prüfen</Button> : undefined}>
-              {generalError}
-              {loginRefused && " Unter „Postfach prüfen“ geben Sie das Passwort neu ein. Sie können diese E-Mail auch schließen und das Dokument wie früher an das E-Mail-Programm Ihres Computers übergeben."}
-            </StatusNote>
+            <div ref={errorBox} className="scroll-my-4">
+              <StatusNote tone="error" role="alert" action={loginRefused ? <Button size="sm" disabled={busy !== null} onClick={checkMailbox}>Postfach prüfen</Button> : undefined}>
+                {generalError}
+                {loginRefused && " Unter „Postfach prüfen“ geben Sie das Passwort neu ein. Sie können diese E-Mail auch schließen und das Dokument wie früher an das E-Mail-Programm Ihres Computers übergeben."}
+                {!loginRefused && error?.field !== "attachments" && " Die E-Mail wurde nicht gesendet. Text und Anhänge bleiben erhalten; „Senden“ versucht es noch einmal."}
+              </StatusNote>
+            </div>
           )}
         </DialogBody>
         {confirmDiscard ? (

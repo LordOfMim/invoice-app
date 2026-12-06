@@ -1292,13 +1292,16 @@ mailHandler('mail-attach-stored', async payload => {
   });
   mailCore.checkAttachmentBudget(heldMailAttachments(draft), files);
   const attachments = [];
+  let current = '';
   try {
     for (const { file, name } of files) {
+      current = name;
       attachments.push(stageMailAttachment(name, fileStore().read(file.id), file.type, [...draft, ...attachments.map(item => item.id)]));
     }
   } catch (error) {
+    // All or none: what was already held for this call is released again.
     for (const item of attachments) stagedMailAttachments.delete(item.id);
-    throw error?.userMessage ? error : mailCore.fieldError(`Ein Anhang der Rechnung konnte nicht gelesen werden: ${error?.message || 'unbekannter Fehler'} Es wurde nichts hinzugefügt.`, 'attachments');
+    throw error?.userMessage ? error : mailCore.fieldError(`Der Anhang „${current}“ konnte nicht gelesen werden: ${error?.message || 'unbekannter Fehler'}`, 'attachments');
   }
   return { ok: true, attachments };
 });

@@ -20,6 +20,8 @@
 //   - Offline: requests of the windows to hosts other than 127.0.0.1/localhost are cancelled and listed in the result
 //     (blockedRequests); spellchecker dictionaries are not downloaded.
 //   - HARNESS_QUIT_AFTER_LOAD=1 (no scenario): quit HARNESS_SETTLE_MS (default 3000) after the app page loaded.
+//   - HARNESS_MAIN_HOOK=<module>: loaded after the harness and before the app's electron/main.js, e.g.
+//     tests/harness/mail-test-hook.cjs (the built-in mailbox against a local GreenMail).
 const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
@@ -289,3 +291,6 @@ electron.app.whenReady().then(async () => {
 });
 
 module.exports = { calls, blockedRequests, dialogQueue, windows, getAppWindow: () => appWindow, appLoaded, seedStatus: () => ({ state: seedState, result: seedResult }) };
+
+// ── Optional hook before the app's main process (HARNESS_MAIN_HOOK) ─────────────────────────────────────────
+if (env.HARNESS_MAIN_HOOK) require(path.resolve(env.HARNESS_MAIN_HOOK));
