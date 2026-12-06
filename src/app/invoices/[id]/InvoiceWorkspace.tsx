@@ -543,6 +543,11 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const openCount = readiness.open.length;
   /** An issued invoice kept as an ordinary PDF: what is missing is named, but nothing urges changing it. */
   const quietOpen = isIssued && format === "pdf";
+  // On an issued invoice a missing detail is missing from what the customer has: it is named as missing, not as a
+  // task still open (O1: a paid invoice of 2025 without the seller's tax number).
+  const missingWord = (count: number, long: boolean) => quietOpen
+    ? (long ? `${count === 1 ? "1 Angabe fehlt" : `${count} Angaben fehlen`}` : `${count} ${count === 1 ? "fehlt" : "fehlen"}`)
+    : (long ? `${count === 1 ? "1 Angabe" : `${count} Angaben`} offen` : `${count} offen`);
   const readyText = format === "pdf" || isQuote ? "Bereit als PDF" : `Bereit für ${OUTPUT_LABEL[format]}`;
   const message = [notice, output.message].filter((entry): entry is Notice => !!entry);
   const showNarrow = (next: "form" | "preview") => {
@@ -665,7 +670,7 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
                       {open > 0 && (
                         <>
                           <span aria-hidden className={cn("size-2 rounded-full @4xl/bar:hidden", quietOpen ? "bg-ink-muted" : "bg-warn")} />
-                          <span className={cn("sr-only @4xl/bar:not-sr-only @4xl/bar:rounded-pill @4xl/bar:px-1.5 @4xl/bar:text-sm @4xl/bar:font-medium", quietOpen ? "@4xl/bar:bg-neutral-tint @4xl/bar:text-ink-secondary" : "@4xl/bar:bg-warn-tint @4xl/bar:text-warn-ink")}>{open} offen</span>
+                          <span className={cn("sr-only @4xl/bar:not-sr-only @4xl/bar:rounded-pill @4xl/bar:px-1.5 @4xl/bar:text-sm @4xl/bar:font-medium", quietOpen ? "@4xl/bar:bg-neutral-tint @4xl/bar:text-ink-secondary" : "@4xl/bar:bg-warn-tint @4xl/bar:text-warn-ink")}>{missingWord(open, false)}</span>
                         </>
                       )}
                     </a>
@@ -680,13 +685,13 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
               type="button"
               aria-expanded={overviewOpen}
               aria-controls="workspace-overview"
-              aria-label={`${openCount ? `${openCount === 1 ? "1 Angabe" : `${openCount} Angaben`} offen` : readyText}. Überblick`}
+              aria-label={`${openCount ? missingWord(openCount, true) : readyText}. Überblick`}
               onClick={() => setOverviewOpen(!overviewOpen)}
               className="inline-flex min-h-9 items-center gap-1 rounded-sm px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               <StatusPill tone={openCount ? (quietOpen ? "muted" : "attention") : "success"}>
-                <span className="@4xl/bar:hidden">{openCount ? `${openCount} offen` : "Bereit"}</span>
-                <span className="hidden @4xl/bar:inline">{openCount ? `${openCount === 1 ? "1 Angabe" : `${openCount} Angaben`} offen` : readyText}</span>
+                <span className="@4xl/bar:hidden">{openCount ? missingWord(openCount, false) : "Bereit"}</span>
+                <span className="hidden @4xl/bar:inline">{openCount ? missingWord(openCount, true) : readyText}</span>
               </StatusPill>
               <HugeiconsIcon icon={ArrowDown01Icon} size={15} className={cn("shrink-0 text-ink-muted transition-transform duration-150 ease-out motion-reduce:transition-none", !overviewOpen && "-rotate-90")} />
             </button>
@@ -714,6 +719,9 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
               {format === suggested && <span className="text-ink-muted"> – {customer?.preferredOutput === format ? "wie im Kundenprofil gewünscht" : "passend zu diesem Empfänger"}</span>}{" · "}
               <button type="button" className={LINK} onClick={toOutputChoice}>ändern</button>
             </p>
+          )}
+          {quietOpen && openCount > 0 && (
+            <p className={QUIET}>Die Rechnung ist gestellt. {openCount === 1 ? "Diese Angabe fehlt" : "Diese Angaben fehlen"} auch in dem Dokument, das Ihr Kunde hat; eine Änderung hier ändert diese Rechnung.</p>
           )}
           {openCount > 0
             ? <OpenList items={readiness.open} onJump={jumpFromOverview} />
