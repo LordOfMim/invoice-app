@@ -300,7 +300,8 @@ export function quoteForReply(message: MailSummary, text: string): string {
   return `\n\n\nAm ${formatMailDateTime(message.date)} schrieb ${personLabel(message.from)}:\n${quoted}`;
 }
 
-export type ComposeDraft = { to: string; cc?: string; subject: string; text: string; attachments?: MailAttachmentRef[]; replyToId?: string };
+/** `toSource` names where the proposed address comes from; the dialog shows it below „An“ until the address is changed. */
+export type ComposeDraft = { to: string; toSource?: string; cc?: string; subject: string; text: string; attachments?: MailAttachmentRef[]; replyToId?: string };
 
 /** Body of a new message with the account's signature below the text. */
 export function withSignature(text: string, signature: string | undefined): string {

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDocumentMail } from "@/components/mail/useDocumentMail";
 import type { Attachment, Customer, Invoice } from "@/lib/domain";
-import { effectiveParty, prepareEInvoice, type EInvoiceError, type EInvoiceFormat } from "@/lib/einvoice";
+import { effectiveParty, mailRecipient, prepareEInvoice, type EInvoiceError, type EInvoiceFormat } from "@/lib/einvoice";
 import { recordEInvoiceCheck, type EInvoiceCheck } from "@/lib/einvoice/live";
 import { OUTPUT_LABEL, type OutputChoice } from "@/lib/einvoice/readiness";
 import { buildPdfFilename } from "@/lib/filename";
@@ -240,12 +240,10 @@ export function useInvoiceOutput({ invoice, kind, de, customers, pdfPattern, set
 
   /** Recipient, subject and text of the mail for this document. */
   const mailMessage = (format: OutputChoice) => {
-    const buyer = effectiveParty(invoice, "buyer").party;
-    const profileEmail = invoice.customerId ? customers.find((customer) => customer.id === invoice.customerId)?.email : undefined;
-    const structured = kind === "invoice" && format !== "pdf";
-    // An e-invoice goes to the e-invoice address when it is an e-mail address (profile „E-Rechnung an“), else to the
-    // e-mail of this document; the ordinary PDF goes to the e-mail of this document (contact lines or its own).
-    const to = (structured && buyer.electronicAddressScheme === "EM" && buyer.electronicAddress) || buyer.email || profileEmail || "";
+    const customer = invoice.customerId ? customers.find((entry) => entry.id === invoice.customerId) : undefined;
+    // An e-invoice goes to its „E-Rechnung an“ address when that is an e-mail address, else to the e-mail of this
+    // document; the ordinary PDF goes to the e-mail of this document. The dialog names where the address comes from.
+    const { to, source: toSource } = mailRecipient(invoice, { structured: kind === "invoice" && format !== "pdf", customer });
     const title = invoice.texts.documentTitle || (kind === "quote" ? "Angebot" : "Rechnung");
     const subject = `${title} ${invoice.invoiceNumber}`.trim();
     const what = format === "xrechnung" ? `${title} ${invoice.invoiceNumber} als XRechnung (XML) mit einer PDF zum Lesen`
@@ -255,7 +253,7 @@ export function useInvoiceOutput({ invoice, kind, de, customers, pdfPattern, set
     const text = de
       ? `${greeting},\n\nanbei erhalten Sie ${what.replace(/\s+/g, " ").trim()}.\n\nMit freundlichen Grüßen\n${invoice.sender.name}`
       : `${greeting},\n\nplease find attached ${what.replace(/\s+/g, " ").trim()}.\n\nBest regards,\n${invoice.sender.name}`;
-    return { to, subject, text };
+    return { to, toSource, subject, text };
   };
 
   /** Before 1.5.1 the desktop app had no `openExternalDraft`: the one-file drafts of 1.4 (kept for that case). */

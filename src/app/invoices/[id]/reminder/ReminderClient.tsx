@@ -17,6 +17,7 @@ import { PrintStyles } from "@/components/PrintStyles";
 import { usePageCrumb } from "@/components/shell/AppShell";
 import { computeInvoiceBalance } from "@/lib/calc";
 import { DOCUMENT_LOCALE, formatDocumentDate, todayLocalISO } from "@/lib/date";
+import { mailRecipient } from "@/lib/einvoice";
 import { createReminder, defaultReminderText, legalFooterLines, remindersExhausted, reminderTitle, senderLine } from "@/lib/documents";
 import type { Invoice, PaymentReminder } from "@/lib/domain";
 import { formatMoney, roundMoney } from "@/lib/money";
@@ -57,14 +58,15 @@ export function ReminderClient({ id }: { id: string }) {
       </Page>
     );
   }
-  return <ReminderEditor key={invoice.id} invoice={invoice} creditNotes={creditNotes} currency={invoice.currency || data.settings.currency || "EUR"} save={(updater) => { updateInvoice(adapter, invoice.id, updater); }} customerEmail={invoice.customerId ? data.customers.find((customer) => customer.id === invoice.customerId)?.email ?? "" : ""} />;
+  return <ReminderEditor key={invoice.id} invoice={invoice} creditNotes={creditNotes} currency={invoice.currency || data.settings.currency || "EUR"} save={(updater) => { updateInvoice(adapter, invoice.id, updater); }} recipient={mailRecipient(invoice, { structured: false, customer: invoice.customerId ? data.customers.find((customer) => customer.id === invoice.customerId) : undefined })} />;
 }
 
-function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }: {
+function ReminderEditor({ invoice, creditNotes, currency, recipient, save }: {
   invoice: Invoice;
   creditNotes: Parameters<typeof computeInvoiceBalance>[1];
   currency: string;
-  customerEmail: string;
+  /** Like the invoice's own PDF mail: the recipient's e-mail on the invoice, else the linked profile's (`mailRecipient`). */
+  recipient: { to: string; source: string };
   save: (updater: (prev: Invoice) => Invoice) => void;
 }) {
   const locale = DOCUMENT_LOCALE;
@@ -140,7 +142,7 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
         if (kind === "mail" && documentMail.available) {
           // Recorded once the provider accepted the message (see `documentMail` above), not when the dialog opens.
           pendingMail.current = reminder;
-          await documentMail.composeWithPrint({ to: customerEmail, subject: mailSubject, text: mailText }, filename);
+          await documentMail.composeWithPrint({ to: recipient.to, toSource: recipient.source, subject: mailSubject, text: mailText }, filename);
           return;
         }
         const bridge = mailApi();
@@ -148,7 +150,7 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
           // The computer's mail program gets a new, unsent message with the letter as PDF (mail-draft.cjs).
           const printed = await bridge.attachPrint(filename);
           if (!printed.ok) throw new Error(printed.error || "Die PDF konnte nicht für die E-Mail erstellt werden.");
-          const opened = await bridge.openExternalDraft({ to: customerEmail, subject: mailSubject, text: mailText, attachmentIds: [printed.attachment.id] });
+          const opened = await bridge.openExternalDraft({ to: recipient.to, subject: mailSubject, text: mailText, attachmentIds: [printed.attachment.id] });
           if (!opened.ok) { void bridge.discardAttachments([printed.attachment.id]); throw new Error(`${opened.error || "Der Entwurf konnte nicht erstellt werden."} Es wurde nichts gesendet.`); }
           record(reminder);
           const where = opened.method === "apple-mail" ? "Entwurf in Apple Mail geöffnet" : opened.method === "eml-opened" ? "Entwurf im Mailprogramm geöffnet" : `Kein Mailprogramm hat den Entwurf geöffnet; die Datei „${opened.file}“ liegt im gezeigten Ordner`;
@@ -157,7 +159,7 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
         }
         if (!window.electronAPI?.emailInvoiceWithPdf) throw new Error("Ein E-Mail-Entwurf mit PDF ist in der installierten Desktop-App verfügbar. Speichern Sie hier die PDF und hängen Sie sie selbst an.");
         const result = await window.electronAPI.emailInvoiceWithPdf({
-          to: customerEmail,
+          to: recipient.to,
           subject: mailSubject,
           body: mailText,
           filename,

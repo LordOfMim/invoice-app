@@ -4,7 +4,7 @@ import { roundMoney } from "../money";
 import { effectiveParty, effectivePaymentTerms, unitCodeFor } from "./derived";
 import { taxExemptionFor } from "./taxExemption";
 
-export { buyerEmailSource, derivedPaymentTerms, effectiveParty, effectivePaymentTerms, firstEmail, firstPhone, paymentTermDaysIn, paymentTermsConflict, postalAddressLine, splitPostalAddress, unitCodeFor, withContact } from "./derived";
+export { buyerEmailSource, derivedPaymentTerms, effectiveParty, effectivePaymentTerms, firstEmail, firstPhone, mailRecipient, paymentTermDaysIn, paymentTermsConflict, postalAddressLine, splitPostalAddress, unitCodeFor, withContact } from "./derived";
 export { suggestedExemptionReason, TAX_EXEMPTIONS, taxExemptionFor, type TaxCategory, type TaxExemption } from "./taxExemption";
 
 export type EInvoiceFormat = "xrechnung" | "zugferd";

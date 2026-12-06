@@ -9,7 +9,7 @@ const { isValidPersistedData } = require('../../electron/storage-validation.cjs'
 
 const load = createLoader();
 const { withCustomer, profileComparison, applyProfileFields } = load('src/lib/recipient.ts');
-const { buyerEmailSource, effectiveParty, withContact, profileEInvoiceEmail } = load('src/lib/einvoice/derived.ts');
+const { buyerEmailSource, effectiveParty, mailRecipient, withContact, profileEInvoiceEmail } = load('src/lib/einvoice/derived.ts');
 const { prepareEInvoice } = load('src/lib/einvoice/index.ts');
 const readiness = load('src/lib/einvoice/readiness.ts');
 
@@ -109,6 +109,32 @@ test('the recipient area asks for an e-invoice e-mail of its own only when it di
   // A deliberate deviation stays a field of its own, and so does a missing address.
   assert.equal(buyerEmailSource(withBuyerEmail('eingangsrechnungen@kiessling-partner.example'), kiessling.email).source, 'own');
   assert.deepEqual(buyerEmailSource(withBuyerEmail(undefined, 'Tel. 030 23125 108')), { source: 'none' });
+});
+
+test('the send dialog names where the proposed recipient comes from (audit: mail recipient with its source)', () => {
+  const lines = { name: kiessling.name, address: kiessling.address, contact: kiessling.contact };
+  const pdf = { structured: false, customer: kiessling };
+  const xml = { structured: true, customer: kiessling };
+  // Contact lines of the document: for the PDF and the e-invoice alike.
+  assert.deepEqual(mailRecipient(invoice({ customerId: 'k', recipient: lines }), pdf), { to: 'verwaltung@kiessling-partner.example', source: 'Aus den Kontaktzeilen des Empfängers.' });
+  assert.equal(mailRecipient(invoice({ customerId: 'k', recipient: lines }), xml).source, 'Aus den Kontaktzeilen des Empfängers.', 'an EM copy of the lines is not an e-invoice address of its own');
+  // „E-Rechnung an“ of the profile goes to the e-invoice only; the PDF still goes to the lines.
+  const routed = invoice({ customerId: 'k', recipient: lines, einvoice: { ...invoice().einvoice, buyer: { electronicAddress: 'eingang@kiessling-partner.example', electronicAddressScheme: 'EM' } } });
+  const withRouting = { ...kiessling, einvoiceAddress: 'eingang@kiessling-partner.example' };
+  assert.deepEqual(mailRecipient(routed, { structured: true, customer: withRouting }), { to: 'eingang@kiessling-partner.example', source: '„E-Rechnung an“ aus dem Kundenprofil „Hausverwaltung Kießling & Partner mbB“.' });
+  assert.equal(mailRecipient(routed, { structured: true }).source, '„E-Rechnung an“ beim Empfänger dieses Dokuments.');
+  assert.equal(mailRecipient(routed, { structured: false, customer: withRouting }).to, 'verwaltung@kiessling-partner.example');
+  // A Leitweg-ID is no mail address: the mail goes to the e-mail.
+  const leitweg = invoice({ recipient: lines, einvoice: { ...invoice().einvoice, buyer: { electronicAddress: '04011000-1234512345-06', electronicAddressScheme: '0204' } } });
+  assert.equal(mailRecipient(leitweg, { structured: true }).to, 'verwaltung@kiessling-partner.example');
+  // E-mail of the profile kept for the e-invoice, and a value of its own.
+  const profileMail = invoice({ customerId: 'k', recipient: lines, einvoice: { ...invoice().einvoice, buyer: { email: 'rechnung@kiessling-partner.example' } } });
+  assert.deepEqual(mailRecipient(profileMail, { structured: true, customer: { ...kiessling, email: 'rechnung@kiessling-partner.example' } }), { to: 'rechnung@kiessling-partner.example', source: 'E-Mail für die E-Rechnung aus dem Kundenprofil „Hausverwaltung Kießling & Partner mbB“.' });
+  assert.equal(mailRecipient(profileMail, { structured: true, customer: kiessling }).source, 'E-Mail für die E-Rechnung beim Empfänger dieses Dokuments.');
+  // The document names no e-mail: the linked profile fills in, and says so; without any, the dialog says that too.
+  const noMail = invoice({ customerId: 'k', recipient: { ...lines, contact: 'Tel. 030 23125 108' } });
+  assert.deepEqual(mailRecipient(noMail, pdf), { to: 'verwaltung@kiessling-partner.example', source: 'Aus dem Kundenprofil „Hausverwaltung Kießling & Partner mbB“; das Dokument selbst nennt keine E-Mail.' });
+  assert.deepEqual(mailRecipient(noMail, { structured: false }), { to: '', source: 'Beim Empfänger ist keine E-Mail-Adresse hinterlegt.' });
 });
 
 test('the sender e-mail and its electronic address follow the contact lines the same way, a routing address stays', () => {

@@ -102,6 +102,38 @@ export function buyerEmailSource(invoice: Pick<Invoice, "recipient" | "einvoice"
 }
 
 /**
+ * The address a document's mail goes to and where it comes from, in the words the send dialog shows below „An“, so
+ * a takeover or an old profile address is noticed before sending. An e-invoice goes to the „E-Rechnung an“ address
+ * when that is an e-mail address, else (and an ordinary PDF or a letter always) to the recipient's e-mail on the
+ * document; the e-mail of the linked customer profile only fills in when the document names none.
+ */
+export function mailRecipient(
+  invoice: Pick<Invoice, "sender" | "recipient" | "einvoice">,
+  options: { structured: boolean; customer?: { name?: string; email?: string; einvoiceAddress?: string } },
+): { to: string; source: string } {
+  const buyer = effectiveParty(invoice, "buyer").party;
+  const customer = options.customer;
+  const profile = filled(customer?.name) ? ` „${filled(customer?.name)}“` : "";
+  const routing = filled(invoice.einvoice?.buyer?.electronicAddress);
+  if (options.structured && buyer.electronicAddressScheme === "EM" && filled(buyer.electronicAddress)) {
+    const to = filled(buyer.electronicAddress);
+    // Only an address entered for the e-invoice is named as such; a copy of the e-mail is reported by its origin below.
+    if (routing && !sameEmail(routing, buyer.email)) {
+      return { to, source: sameEmail(routing, customer?.einvoiceAddress) ? `„E-Rechnung an“ aus dem Kundenprofil${profile}.` : "„E-Rechnung an“ beim Empfänger dieses Dokuments." };
+    }
+  }
+  if (filled(buyer.email)) {
+    const { source } = buyerEmailSource(invoice, customer?.email);
+    const to = filled(buyer.email);
+    if (source === "profile") return { to, source: `E-Mail für die E-Rechnung aus dem Kundenprofil${profile}.` };
+    if (source === "own") return { to, source: "E-Mail für die E-Rechnung beim Empfänger dieses Dokuments." };
+    return { to, source: "Aus den Kontaktzeilen des Empfängers." };
+  }
+  if (filled(customer?.email)) return { to: filled(customer?.email), source: `Aus dem Kundenprofil${profile}; das Dokument selbst nennt keine E-Mail.` };
+  return { to: "", source: "Beim Empfänger ist keine E-Mail-Adresse hinterlegt." };
+}
+
+/**
  * New contact lines for one side. Invoices from 1.4 and 1.5 often carry the e-mail of those lines a second time as an
  * e-invoice value of its own (taken over from the customer profile or the company settings). Such a copy follows when
  * the e-mail is changed in the lines, so PDF and e-invoice show the same address. An e-mail or electronic address

@@ -234,7 +234,7 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
           <DialogDescription className="sr-only">E-Mail schreiben und aus dem verbundenen Postfach senden.</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-col gap-4 overflow-y-auto">
-          <Field label="An" error={fieldError("to")} hint={showCc ? undefined : "Mehrere Adressen mit Komma trennen."}>
+          <Field label="An" error={fieldError("to")} hint={draft.toSource && to === draft.to ? draft.toSource : showCc ? undefined : "Mehrere Adressen mit Komma trennen."}>
             <Input type="text" inputMode="email" autoComplete="off" spellCheck={false} value={to} onChange={(event) => setTo(event.target.value)} placeholder="name@beispiel.de" />
           </Field>
           {showCc ? (

@@ -4,7 +4,7 @@ import { useCallback, useState, useSyncExternalStore, type ReactNode } from "rea
 import { getMailState, getServerMailState, mailApi, mailboxUsable, subscribeMail, type ComposeDraft, type MailAttachmentRef } from "@/lib/mail";
 import { ComposeDialog } from "./ComposeDialog";
 
-type Message = { to: string; subject: string; text: string };
+type Message = { to: string; toSource?: string; subject: string; text: string };
 type Sent = { warning: string; to: string };
 
 /**
