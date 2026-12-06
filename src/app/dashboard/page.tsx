@@ -9,7 +9,7 @@ import { convertQuoteToInvoice, createInvoice, createQuote, getDashboardStats } 
 import { computeInvoiceTotals } from "@/lib/calc";
 import { dateToLocalISO, daysBetweenDateOnly, formatDocumentDate, formatMonthKey, todayLocalISO } from "@/lib/date";
 import { createInvoiceDirectory } from "@/lib/invoiceDirectory";
-import { nextReminderLevel, reminderTitle } from "@/lib/documents";
+import { nextReminderLevel, remindersExhausted, reminderTitle } from "@/lib/documents";
 import type { Invoice, Language, PaymentReminder } from "@/lib/domain";
 import { quoteStatus } from "@/components/invoiceStatus";
 import { HugeiconsIcon } from "@/components/platform/icon";
@@ -79,6 +79,8 @@ const dashboardLabels: Record<Language, {
   lastReminder: (title: string, date: string) => string;
   reminderTitle: (level: PaymentReminder["level"]) => string;
   reminderFor: (title: string, number: string, name: string) => string;
+  /** The last level was sent already: the letter is written again. */
+  reminderAgain: (title: string) => string;
   welcome: string;
   setupTitle: string;
   setupDescription: string;
@@ -152,7 +154,7 @@ const dashboardLabels: Record<Language, {
     convertFor: (number, name) => `In Rechnung umwandeln: ${number}, ${name}`,
     acceptedSub: (number) => `Angebot ${number} angenommen, noch ohne Rechnung`,
     figures: "Zahlen",
-    figuresSummary: "Offene Beträge und dieser Monat; jede Zahl öffnet ihre Liste.",
+    figuresSummary: "Offene Beträge und dieser Monat; offene und überfällige Beträge öffnen ihre Liste.",
     taxExport: "Export für die Steuer",
     analysis: "Auswertung",
     analysisSummary: "Zahlungseingänge, Alter der offenen Beträge und Ihre größten Kunden.",
@@ -165,6 +167,7 @@ const dashboardLabels: Record<Language, {
     lastReminder: (title, date) => `zuletzt ${title} am ${date}`,
     reminderTitle,
     reminderFor: (title, number, name) => `${title} für ${number}, ${name}`,
+    reminderAgain: (title) => `${title} erneut`,
     welcome: "Hier steht, was als Nächstes dran ist, sobald Sie Rechnungen schreiben.",
     setupTitle: "Zuerst Ihren Betrieb eintragen",
     setupDescription: "Name und Anschrift stehen dann als Absender auf jeder neuen Rechnung. Danach schreiben Sie Ihre erste Rechnung.",
@@ -238,7 +241,7 @@ const dashboardLabels: Record<Language, {
     convertFor: (number, name) => `Convert to invoice: ${number}, ${name}`,
     acceptedSub: (number) => `Quote ${number} accepted, no invoice yet`,
     figures: "Figures",
-    figuresSummary: "Open amounts and this month; each figure opens its list.",
+    figuresSummary: "Open amounts and this month; open and overdue amounts open their list.",
     taxExport: "Tax export",
     analysis: "Analysis",
     analysisSummary: "Payments received, age of open amounts and your largest customers.",
@@ -251,6 +254,7 @@ const dashboardLabels: Record<Language, {
     lastReminder: (title, date) => `last ${title} on ${date}`,
     reminderTitle: (level) => (level === 1 ? "Payment reminder" : level === 2 ? "1st dunning letter" : "2nd dunning letter"),
     reminderFor: (title, number, name) => `${title} for ${number}, ${name}`,
+    reminderAgain: (title) => `${title} again`,
     welcome: "This page shows what is next once you write invoices.",
     setupTitle: "Enter your business first",
     setupDescription: "Name and address then appear as the sender on every new invoice. After that, write your first invoice.",
@@ -489,12 +493,14 @@ export default function DashboardPage() {
               {list.overdue.slice(0, LIST_LIMIT).map(({ invoice, balance }) => {
                 const name = invoice.recipient.name || labels.unnamedCustomer;
                 const last = lastReminderOf(invoice);
-                const next = labels.reminderTitle(nextReminderLevel(invoice));
+                const title = labels.reminderTitle(nextReminderLevel(invoice));
+                const next = remindersExhausted(invoice) ? labels.reminderAgain(title) : title;
                 return (
                   <ListRow
                     key={`overdue-${invoice.id}`}
                     lead={<StatusDot tone="error" />}
-                    href={`/invoices/${invoice.id}`}
+                    // The row answers „Is the money there?“: it opens the invoice at its payment; the letter has its button.
+                    href={`/invoices/${invoice.id}#zahlung`}
                     title={name}
                     sub={[
                       labels.overdueSince(invoice.invoiceNumber || labels.noNumber, dateOf(invoice.dueDate)),
@@ -510,6 +516,11 @@ export default function DashboardPage() {
                   />
                 );
               })}
+              {list.overdue.length > LIST_LIMIT && (
+                <li className="border-b border-line py-3 [[data-bleed]>&]:px-(--page-inline)">
+                  <TextLink arrow href="/invoices?status=overdue">{labels.showAllOverdue(list.overdue.length)}</TextLink>
+                </li>
+              )}
               {list.deductions.map((invoice) => (
                 <ListRow
                   key={`deduction-${invoice.id}`}
@@ -551,7 +562,7 @@ export default function DashboardPage() {
                 <ListRow
                   key={`due-${invoice.id}`}
                   lead={<StatusDot tone="attention" />}
-                  href={`/invoices/${invoice.id}`}
+                  href={`/invoices/${invoice.id}#zahlung`}
                   title={invoice.recipient.name || labels.unnamedCustomer}
                   sub={labels.dueOn(invoice.invoiceNumber || labels.noNumber, dateOf(invoice.dueDate))}
                   value={money(balance.remainingAmount, invoice.currency ?? currency)}
@@ -569,9 +580,6 @@ export default function DashboardPage() {
                 />
               ))}
             </ListRows>
-            {list.overdue.length > LIST_LIMIT && (
-              <div><TextLink arrow href="/invoices?status=overdue">{labels.showAllOverdue(list.overdue.length)}</TextLink></div>
-            )}
           </>
         )}
       </Section>
@@ -608,7 +616,7 @@ export default function DashboardPage() {
         </Section>
       </Section>
 
-      {/* How much is open and what is due — quieter, below the work. Each figure opens the matching list. */}
+      {/* How much is open and what is due — quieter, below the work. Open and overdue amounts open the matching list. */}
       <Section title={labels.figures} summary={labels.figuresSummary} link={{ href: "/export", label: labels.taxExport }} headingId="zahlen">
         <KeyFigures
           items={[

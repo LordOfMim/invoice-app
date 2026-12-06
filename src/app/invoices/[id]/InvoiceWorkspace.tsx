@@ -19,7 +19,7 @@ import { usePageCrumb } from "@/components/shell/AppShell";
 import { formatDay, invoiceStatus, quoteStatus } from "@/components/invoiceStatus";
 import { isDraftInvoice } from "@/lib/calc";
 import { todayLocalISO } from "@/lib/date";
-import { declarationFromInvoice, lacksSellerDefaults, nextReminderLevel, reminderTitle, withSellerDefaults } from "@/lib/documents";
+import { declarationFromInvoice, lacksSellerDefaults, reminderActionLabel, reminderTitle, withSellerDefaults } from "@/lib/documents";
 import { loadDeclarationDefaults } from "@/lib/declarationDefaults";
 import { hasSellerTaxNumber, openByArea, OUTPUT_LABEL, type FormArea, type OpenItem, type OutputChoice } from "@/lib/einvoice/readiness";
 import { t } from "@/lib/i18n";
@@ -236,6 +236,9 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   /** Issued while this page is open: its file may not have left the app yet. */
   const [issuedHere, setIssuedHere] = useState(false);
+  /** Sent from the mailbox or handed to the mail program while this page is open. */
+  const [mailedHere, setMailedHere] = useState(false);
+  const markMailed = useCallback(() => setMailedHere(true), []);
   const [current, setCurrent] = useState<TaskId>("kunde");
   const mailPdfAvailable = useSyncExternalStore(noSubscribe, canMailPdf, () => false);
   /** After the validator found something, the first finding is shown at its field once the readiness has it. */
@@ -245,6 +248,7 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const output = useInvoiceOutput({
     invoice, kind, de, customers, pdfPattern, setCheck,
     onFindings: () => { revealAll(); jumpAfterFindings.current = true; },
+    onMailed: markMailed,
   });
 
   // ── Layout: side by side from SPLIT_MIN_WIDTH, otherwise one pane with the Eingaben/Vorschau switch ──────────
@@ -413,6 +417,8 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const runPrimary = () => {
     setNotice(null);
     output.setMessage(null);
+    if (nextStep === "convert") { handleConvert(); return; }
+    if (nextStep === "mail") { void output.mail(format); return; }
     if (isQuote) { void output.savePdf(); return; }
     // A structured file cannot be made while something it needs is missing; the ordinary PDF can.
     if (structured && readiness.open.length) { showOpen(readiness.open); return; }
@@ -435,8 +441,6 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
     if (readiness.open.length) jumpTo(readiness.open[0]);
   };
 
-  const busyLabel = output.busy === "mail" ? null : output.busy === "pdf" ? "PDF wird erstellt …" : output.busy ? "Wird geprüft …" : null;
-  const primaryLabel = busyLabel ?? (isQuote ? "PDF speichern" : isDraft ? "Rechnung stellen" : output.saveLabel(format));
 
   // ── Facts and the second action (at most one, beside „Weitere Aktionen“) ─────────────────────────────────────
   const status = isQuote ? quoteStatus(invoice, todayLocalISO(), language) : invoiceStatus(invoice, balance, language);
@@ -454,10 +458,35 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const newestDeclaration = declarations[0];
   const reverseChargeMismatch = invoice.reverseCharge === true && !!customer && !customer.reverseCharge;
   const canMail = output.mailAvailable || mailPdfAvailable || (structured && typeof window !== "undefined" && !!window.electronAPI);
-  const secondAction: "remind" | "payment" | "mail" | null = !isIssued ? null
-    : canRemind ? "remind"
-      : !balance.isFullyPaid ? "payment"
-        : canMail ? "mail" : null;
+  /**
+   * The filled action in the task bar is the one next step of the document's state: issue a draft; send what was
+   * just issued here (the issue dialog already saved the file); write the reminder when payment is overdue; turn an
+   * accepted quote into an invoice. Otherwise it saves the file. Saving then sits beside it or in the menu.
+   */
+  const nextStep: "issue" | "save" | "mail" | "remind" | "convert" = isQuote
+    ? (invoice.quoteStatus === "accepted" && !convertedInvoice ? "convert" : "save")
+    : isDraft ? "issue"
+      : issuedHere && !mailedHere && canMail ? "mail"
+        : canRemind ? "remind"
+          : "save";
+  // At most one second action beside „Weitere Aktionen“: what the state needs after the next step.
+  const secondCandidates: ("remind" | "payment" | "mail")[] = [];
+  if (canRemind) secondCandidates.push("remind");
+  if (!balance.isFullyPaid) secondCandidates.push("payment");
+  if (canMail) secondCandidates.push("mail");
+  const secondAction: "remind" | "payment" | "mail" | "save" | null = !isIssued ? null
+    : secondCandidates.find((action) => action !== nextStep) ?? (nextStep !== "save" ? "save" : null);
+  /** The file can be saved from the menu when neither the bar nor the header offers it. */
+  const saveInMenu = isIssued && nextStep !== "save" && secondAction !== "save";
+  const saving = output.busy !== null && output.busy !== "mail";
+  const busyLabel = output.busy === "pdf" ? "PDF wird erstellt …" : saving ? "Wird geprüft …" : null;
+  const primaryLabel = (nextStep === "issue" || nextStep === "save" || nextStep === "mail") && busyLabel ? busyLabel
+    : nextStep === "issue" ? "Rechnung stellen"
+      : nextStep === "mail" ? output.mailLabel
+        : nextStep === "remind" ? reminderActionLabel(invoice)
+          : nextStep === "convert" ? "In Rechnung umwandeln"
+            : isQuote ? "PDF speichern" : output.saveLabel(format);
+  const primaryBusy = nextStep === "mail" ? output.busy !== null : nextStep === "issue" || nextStep === "save" ? saving : false;
 
   // Details from the settings: at once on a draft, after a confirmation on an issued invoice.
   const taxInSettings = !!settings?.defaultEInvoice?.seller?.taxId?.trim() || !!settings?.defaultEInvoice?.seller?.vatId?.trim();
@@ -549,10 +578,12 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
         compact
         actions={(
           <>
-            {secondAction === "remind" && <LinkButton href={`/invoices/${invoice.id}/reminder`}>{reminderTitle(nextReminderLevel(invoice))} schreiben</LinkButton>}
+            {secondAction === "remind" && <LinkButton href={`/invoices/${invoice.id}/reminder`}>{reminderActionLabel(invoice)}</LinkButton>}
             {secondAction === "payment" && <Button onClick={() => goTo("zahlung", PAYMENT_AMOUNT_ID)}>Zahlung erfassen</Button>}
             {secondAction === "mail" && <Button loading={output.busy === "mail"} onClick={() => { void output.mail(format); }}>{mailLabel}</Button>}
-            {isQuote && <Button onClick={handleConvert}>{convertedInvoice ? "Rechnung öffnen" : "In Rechnung umwandeln"}</Button>}
+            {secondAction === "save" && <Button loading={saving} onClick={() => { void output.save(format); }}>{output.saveLabel(format)}</Button>}
+            {isQuote && nextStep === "convert" && <Button loading={output.busy === "pdf"} onClick={() => { void output.savePdf(); }}>PDF speichern</Button>}
+            {isQuote && nextStep !== "convert" && <Button onClick={handleConvert}>{convertedInvoice ? "Rechnung öffnen" : "In Rechnung umwandeln"}</Button>}
             <OverflowMenu
               label="Weitere Aktionen"
               trigger="Weitere Aktionen"
@@ -569,8 +600,9 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
                 { label: "Angebot löschen …", tone: "danger", onSelect: () => setConfirmDelete(true) },
               ] : [
                 isDraft && { label: output.busy === "pdf" ? "PDF wird erstellt …" : "Entwurf als PDF speichern", onSelect: () => { void output.savePdf(); } },
+                saveInMenu && { label: output.saveLabel(format), onSelect: () => { void output.save(format); } },
                 isIssued && format !== "pdf" && { label: "Als normale PDF speichern", onSelect: () => { void output.savePdf(); } },
-                secondAction !== "mail" && { label: output.mailAvailable ? `${mailWhat} per E-Mail senden` : `${mailWhat} im Mailprogramm öffnen`, onSelect: () => { void output.mail(mailFormat); } },
+                secondAction !== "mail" && nextStep !== "mail" && { label: output.mailAvailable ? `${mailWhat} per E-Mail senden` : `${mailWhat} im Mailprogramm öffnen`, onSelect: () => { void output.mail(mailFormat); } },
                 output.mailAvailable && output.programAvailable && { label: `${mailWhat} im Mailprogramm öffnen`, onSelect: () => { void output.mail(mailFormat, "program"); } },
                 isIssued && format !== "pdf" && { label: output.mailAvailable ? "Normale PDF per E-Mail senden" : "Normale PDF im Mailprogramm öffnen", onSelect: () => { void output.mail("pdf"); } },
                 secondAction !== "payment" && !balance.isFullyPaid && { label: "Zahlung erfassen", onSelect: () => goTo("zahlung", PAYMENT_AMOUNT_ID) },
@@ -656,7 +688,9 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
                 {view === "form" ? "Vorschau" : "Eingaben"}
               </button>
             )}
-            <Button id={PRIMARY_ACTION_ID} variant="primary" size="sm" loading={!!busyLabel} onClick={runPrimary}>{primaryLabel}</Button>
+            {nextStep === "remind"
+              ? <LinkButton id={PRIMARY_ACTION_ID} variant="primary" size="sm" href={`/invoices/${invoice.id}/reminder`}>{primaryLabel}</LinkButton>
+              : <Button id={PRIMARY_ACTION_ID} variant="primary" size="sm" loading={primaryBusy} onClick={runPrimary}>{primaryLabel}</Button>}
           </div>
         </div>
         <div id="workspace-overview" hidden={!overviewOpen} className="flex max-h-[45dvh] flex-col gap-2 overflow-y-auto border-t border-line py-3">

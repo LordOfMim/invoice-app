@@ -17,7 +17,7 @@ import { PrintStyles } from "@/components/PrintStyles";
 import { usePageCrumb } from "@/components/shell/AppShell";
 import { computeInvoiceBalance } from "@/lib/calc";
 import { DOCUMENT_LOCALE, formatDocumentDate, todayLocalISO } from "@/lib/date";
-import { createReminder, defaultReminderText, legalFooterLines, reminderTitle, senderLine } from "@/lib/documents";
+import { createReminder, defaultReminderText, legalFooterLines, remindersExhausted, reminderTitle, senderLine } from "@/lib/documents";
 import type { Invoice, PaymentReminder } from "@/lib/domain";
 import { formatMoney, roundMoney } from "@/lib/money";
 import { safeFilePart, savePrintAreaAsPdf } from "@/lib/pdf";
@@ -88,6 +88,10 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
   const text = (reminder.text ?? standardText).replaceAll("{frist}", formatDocumentDate(reminder.dueDate, locale));
   const legalLines = legalFooterLines(invoice);
   const dueDay = invoice.dueDate ? formatDocumentDate(invoice.dueDate, locale) : "";
+  // After the last level a new letter repeats it; that is said once, without advice.
+  const repeated = remindersExhausted(invoice) && reminder.level >= 3
+    ? [...(invoice.reminders ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.level - b.level).at(-1)
+    : undefined;
   // A letter is only written for an issued invoice that is past its due date and still has an open amount.
   const blocked = open <= 0
     ? "Bei dieser Rechnung ist nichts mehr offen. Ein Schreiben ist nicht nötig."
@@ -190,6 +194,9 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
       <div className="no-print flex flex-col gap-3 empty:hidden">
         {message && <StatusNote tone={message.tone} role={message.tone === "error" ? "alert" : "status"}>{message.text}</StatusNote>}
         {blocked && <StatusNote tone="attention" title={blocked}>Speichern und Senden sind deshalb ausgeschaltet.</StatusNote>}
+        {!blocked && !recorded && repeated && (
+          <StatusNote>Alle Mahnstufen sind verschickt, zuletzt die {reminderTitle(repeated.level)} am {formatDocumentDate(repeated.date, locale)}. Dieses Schreiben wiederholt die {reminderTitle(reminder.level)}.</StatusNote>
+        )}
       </div>
 
       <div className="no-print w-full max-w-[880px]">

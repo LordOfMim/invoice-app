@@ -459,6 +459,17 @@ export function nextReminderLevel(invoice: Pick<Invoice, "reminders">): PaymentR
   return Math.min(3, highest + 1) as PaymentReminder["level"];
 }
 
+/** Every level was sent (up to the 2. Mahnung): a further letter repeats the last level. */
+export function remindersExhausted(invoice: Pick<Invoice, "reminders">): boolean {
+  return (invoice.reminders ?? []).some((reminder) => reminder.level >= 3);
+}
+
+/** The action that writes the next letter; on the last level it says that the letter is repeated. */
+export function reminderActionLabel(invoice: Pick<Invoice, "reminders">): string {
+  const title = reminderTitle(nextReminderLevel(invoice));
+  return remindersExhausted(invoice) ? `${title} erneut schreiben` : `${title} schreiben`;
+}
+
 export function createReminder(invoice: Pick<Invoice, "reminders">, today = todayLocalISO()): PaymentReminder {
   return {
     id: newId(),

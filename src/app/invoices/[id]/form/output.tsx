@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDocumentMail } from "@/components/mail/useDocumentMail";
 import type { Attachment, Customer, Invoice } from "@/lib/domain";
 import { effectiveParty, prepareEInvoice, type EInvoiceError, type EInvoiceFormat } from "@/lib/einvoice";
@@ -36,7 +36,7 @@ type ExportApi = { exportEInvoice?: (payload: object) => Promise<ExportResult> }
 
 const STRUCTURED_LABEL: Record<EInvoiceFormat, string> = { zugferd: "ZUGFeRD-PDF", xrechnung: "XRechnung-XML" };
 
-export function useInvoiceOutput({ invoice, kind, de, customers, pdfPattern, setCheck, onFindings }: {
+export function useInvoiceOutput({ invoice, kind, de, customers, pdfPattern, setCheck, onFindings, onMailed }: {
   invoice: Invoice;
   de: boolean;
   kind: "invoice" | "quote";
@@ -46,13 +46,20 @@ export function useInvoiceOutput({ invoice, kind, de, customers, pdfPattern, set
   setCheck: (check: EInvoiceCheck | undefined) => void;
   /** Called after findings were recorded, so the layout can show them at their fields. */
   onFindings: () => void;
+  /** Called once the document was sent from the mailbox or handed to the mail program as a draft. */
+  onMailed?: () => void;
 }) {
   const [busy, setBusy] = useState<OutputChoice | "mail" | null>(null);
   const [message, setMessage] = useState<OutputMessage | null>(null);
   /** While a PDF is printed, the preview shows the current input instead of the deferred one. */
   const [previewImmediate, setPreviewImmediate] = useState(false);
   const inFlight = useRef(false);
-  const documentMail = useDocumentMail(({ warning, to }) => setMessage({ tone: "ok", text: warning || `Die E-Mail an ${to} wurde gesendet.` }));
+  const mailed = useRef(onMailed);
+  useEffect(() => { mailed.current = onMailed; }, [onMailed]);
+  const documentMail = useDocumentMail(({ warning, to }) => {
+    setMessage({ tone: "ok", text: warning || `Die E-Mail an ${to} wurde gesendet.` });
+    mailed.current?.();
+  });
 
   const begin = (what: OutputChoice | "mail") => {
     if (inFlight.current) return false;
@@ -221,6 +228,7 @@ export function useInvoiceOutput({ invoice, kind, de, customers, pdfPattern, set
       if (!opened.ok) throw new Error(opened.error || "Der Entwurf konnte nicht erstellt werden.");
       held.length = 0;
       setMessage({ tone: "ok", text: draftText(opened) });
+      mailed.current?.();
     } catch (error) {
       setMessage({ tone: "error", text: `${error instanceof Error ? error.message : "Die E-Mail konnte nicht vorbereitet werden."} Es wurde nichts gesendet.`, retry });
     } finally {
@@ -263,6 +271,7 @@ export function useInvoiceOutput({ invoice, kind, de, customers, pdfPattern, set
       });
       if (!result?.ok) throw new Error(result?.error || "Der E-Mailentwurf mit normaler PDF konnte nicht vorbereitet werden.");
       setMessage({ tone: "ok", text: "E-Mailentwurf mit normaler PDF vorbereitet. Noch nicht gesendet: Bitte im E-Mailprogramm prüfen und selbst senden." });
+      mailed.current?.();
     } catch (error) {
       setMessage({ tone: "error", text: error instanceof Error ? error.message : "Die E-Mail mit PDF konnte nicht vorbereitet werden." });
     } finally {
