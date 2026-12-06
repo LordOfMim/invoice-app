@@ -257,6 +257,9 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const previewFrame = useRef<HTMLDivElement>(null);
   const [split, setSplit] = useState(true);
   const splitRef = useRef<boolean | null>(null);
+  /** The field last edited and where the page stood when the narrow window switched to the preview. */
+  const lastField = useRef<HTMLElement | null>(null);
+  const formPlace = useRef<{ top: number; field: HTMLElement | null } | null>(null);
   useLayoutEffect(() => {
     const element = workspace.current;
     if (!element) return;
@@ -543,8 +546,19 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
   const readyText = format === "pdf" || isQuote ? "Bereit als PDF" : `Bereit für ${OUTPUT_LABEL[format]}`;
   const message = [notice, output.message].filter((entry): entry is Notice => !!entry);
   const showNarrow = (next: "form" | "preview") => {
+    if (next === "preview") {
+      // The way back from the preview returns to the same place: the scroll position and the field last edited.
+      formPlace.current = { top: document.scrollingElement?.scrollTop ?? 0, field: lastField.current };
+    }
     setView(next);
     window.history.replaceState(null, "", `#${next === "preview" ? PREVIEW_HASH : current}`);
+    const place = next === "form" ? formPlace.current : null;
+    if (place) {
+      requestAnimationFrame(() => {
+        document.scrollingElement?.scrollTo({ top: place.top });
+        if (place.field?.isConnected) place.field.focus({ preventScroll: true });
+      });
+    }
   };
   const onBarKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !overviewOpen) return;
@@ -726,7 +740,7 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
       </div>
 
       <div ref={workspace} className={cn("invoice-workspace mt-6 grid min-w-0 items-start gap-8", split && "grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] min-[1360px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
-        <div id="invoice-inputs" className={cn("invoice-input-pane no-print min-w-0", !split && view !== "form" && "screen-hidden")} onBlurCapture={onBlurCapture}>
+        <div id="invoice-inputs" className={cn("invoice-input-pane no-print min-w-0", !split && view !== "form" && "screen-hidden")} onBlurCapture={onBlurCapture} onFocusCapture={(event) => { if (event.target instanceof HTMLElement && event.target.matches("input, select, textarea")) lastField.current = event.target; }}>
           {/* Notes about the whole document sit above its areas. */}
           <div className="mb-8 flex flex-col gap-3 empty:hidden">
             {isIssued && (

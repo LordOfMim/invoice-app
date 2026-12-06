@@ -450,6 +450,22 @@ export function invoiceFromQuote(quote: Invoice, settings: AppSettings, today = 
 /** Days the customer gets to pay after a reminder. */
 export const REMINDER_TERM_DAYS = 10;
 
+/**
+ * A document made with „Neue Rechnung“ or „Neues Angebot“ and never edited since: no number, never saved after it was
+ * created, and nothing entered – no customer, recipient, line content, notes, payments, reminders or files. It is no
+ * work on the start page, and the next „Neue Rechnung“ opens it again instead of adding another one. It is never
+ * deleted and stays in the lists. Pure.
+ */
+export function isUntouchedDraft(document: Invoice): boolean {
+  if (document.invoiceNumber.trim() || !document.createdAt || document.updatedAt !== document.createdAt) return false;
+  if (document.customerId || document.sourceQuoteId || document.convertedInvoiceId || document.recurringInvoiceId) return false;
+  const { salutation, name, address, contact } = document.recipient ?? { name: "", address: "", contact: "" };
+  if ([salutation, name, address, contact].some((value) => value?.trim())) return false;
+  if (document.notesText?.trim()) return false;
+  if ((document.payments ?? []).length || (document.attachments ?? []).length || (document.reminders ?? []).length || (document.creditNoteIds ?? []).length) return false;
+  return (document.lineItems ?? []).every((item) => !item.description?.trim() && !item.unitPrice);
+}
+
 export function reminderTitle(level: PaymentReminder["level"]): string {
   return level === 1 ? "Zahlungserinnerung" : level === 2 ? "1. Mahnung" : "2. Mahnung";
 }

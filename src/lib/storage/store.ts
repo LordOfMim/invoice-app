@@ -24,7 +24,7 @@ import {
   convertInvoiceAmountToCurrency,
 } from "@/lib/calc";
 import { addDays, isDateOnly, addMonthsAnchored, dateToLocalISO, daysBetweenDateOnly, monthKey, parseDateOnly, todayLocalISO } from "@/lib/date";
-import { createDeclaration, createQuoteFromDefaults, currentSender, invoiceFromQuote, QUOTE_VALIDITY_DAYS, withSellerDefaults, type DeclarationDefaults } from "@/lib/documents";
+import { createDeclaration, createQuoteFromDefaults, currentSender, invoiceFromQuote, isUntouchedDraft, QUOTE_VALIDITY_DAYS, withSellerDefaults, type DeclarationDefaults } from "@/lib/documents";
 import { roundMoney } from "@/lib/money";
 import { applyProfileFields, fillFromProfile, profileComparison, takeOverCustomer } from "@/lib/recipient";
 import { 
@@ -643,6 +643,15 @@ export function createInvoice(adapter: StorageAdapter): Invoice {
         dueDate: dueDateFor(today, data.settings),
       }, data.settings), data)
     : createInvoiceFromDefaults(data.settings);
+
+  // A blank draft nobody has typed into (see `isUntouchedDraft`) is opened again instead of adding another one; it
+  // gets today's date and the current defaults under its id. It holds no input, so nothing is lost.
+  const blank = defaultInvoice ? undefined : data.invoices.find((entry) => entry.id !== defaultInvoiceId && isUntouchedDraft(entry));
+  if (blank) {
+    const reused: Invoice = { ...invoice, id: blank.id };
+    saveData(adapter, { ...data, invoices: [reused, ...data.invoices.filter((entry) => entry.id !== blank.id)] });
+    return reused;
+  }
 
   saveData(adapter, { ...data, invoices: [invoice, ...data.invoices] });
   return invoice;
@@ -1597,8 +1606,11 @@ export function getDashboardStats(adapter: StorageAdapter): DashboardStats {
 
 export function createQuote(adapter: StorageAdapter): Invoice {
   const data = loadData(adapter);
-  const quote = createQuoteFromDefaults(data.settings);
-  saveData(adapter, { ...data, quotes: [quote, ...(data.quotes ?? [])] });
+  const created = createQuoteFromDefaults(data.settings);
+  // As with invoices, a blank quote nobody has typed into is opened again with today's date.
+  const blank = (data.quotes ?? []).find((entry) => (entry.quoteStatus ?? "open") === "open" && isUntouchedDraft(entry));
+  const quote: Invoice = blank ? { ...created, id: blank.id } : created;
+  saveData(adapter, { ...data, quotes: [quote, ...(data.quotes ?? []).filter((entry) => entry.id !== quote.id)] });
   return quote;
 }
 

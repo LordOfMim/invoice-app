@@ -129,8 +129,11 @@ test('actions come first for their words; the empty query offers actions, recent
 
 test('worklist of the synthetic data set', () => {
   const list = buildWorklist(dataset, { today: TODAY, locale: 'de-DE', language: 'de' });
-  // Three invoice drafts and the quote being written (no number yet).
-  assert.equal(list.drafts.filter((entry) => entry.kind === 'invoice').length, 3);
+  // Two invoice drafts and the quote being written (no number yet). The third draft, 599b8e05, was made with
+  // „Neue Rechnung“ and never typed into: it is no work and only stays in the invoice list.
+  assert.equal(list.drafts.filter((entry) => entry.kind === 'invoice').length, 2);
+  assert.ok(!list.drafts.some((entry) => entry.document.id === '599b8e05-69ce-400a-8487-5a213ea6fbaa'), 'an untouched blank draft is not counted');
+  assert.ok(dataset.invoices.some((invoice) => invoice.id === '599b8e05-69ce-400a-8487-5a213ea6fbaa'), 'and it is not removed');
   assert.deepEqual(list.drafts.filter((entry) => entry.kind === 'quote').map((entry) => entry.document.id), ['8acae870-828e-44b1-9163-566e03fba26a']);
   // Same rule as the invoice list's „Überfällig“: issued, not cancelled, past due and not fully paid (also part-paid).
   const rows = list.overdue.map((row) => row.status.key);

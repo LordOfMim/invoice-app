@@ -1,6 +1,6 @@
 import { computeInvoiceTotals } from "@/lib/calc";
 import { addDays, isDateOnly } from "@/lib/date";
-import { checkAdvanceDeductions } from "@/lib/documents";
+import { checkAdvanceDeductions, isUntouchedDraft } from "@/lib/documents";
 import type { Customer, Invoice, Language, PersistedDataV1, RecurringInvoice } from "@/lib/domain";
 import { readinessFor, suggestedFormat, type OutputChoice } from "@/lib/einvoice/readiness";
 import { createInvoiceDirectory, type InvoiceDirectoryRow } from "@/lib/invoiceDirectory";
@@ -70,10 +70,11 @@ export function buildWorklist(data: Pick<PersistedDataV1, "invoices" | "creditNo
   const defaultInvoiceId = data.settings.defaultInvoiceId;
 
   const invoiceDrafts: DraftEntry[] = rows
-    .filter((row) => row.status.key === "draft" && row.invoice.id !== defaultInvoiceId)
+    // A draft nobody has typed into (an accidental „Neue Rechnung“) is no work; it stays in the invoice list.
+    .filter((row) => row.status.key === "draft" && row.invoice.id !== defaultInvoiceId && !isUntouchedDraft(row.invoice))
     .map((row) => ({ kind: "invoice", document: row.invoice, amount: row.balance.effectiveTotal, currency: row.invoice.currency || fallbackCurrency, editedAt: editedAt(row.invoice) }));
   const quoteDrafts: DraftEntry[] = quotes
-    .filter(isQuoteDraft)
+    .filter((quote) => isQuoteDraft(quote) && !isUntouchedDraft(quote))
     .map((quote) => ({ kind: "quote", document: quote, amount: computeInvoiceTotals(quote).total, currency: quote.currency || fallbackCurrency, editedAt: editedAt(quote) }));
   const drafts = [...invoiceDrafts, ...quoteDrafts].sort((a, b) => newestFirst(a.editedAt, b.editedAt));
 

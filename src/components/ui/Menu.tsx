@@ -24,6 +24,17 @@ const rowSize = "h-auto min-h-10 px-2.5 py-2 text-lg";
  * typeahead, Escape and focus return. Below md, in table blocks, the „…“ trigger also reads „Aktionen“ (not in the
  * block's corner, where it stays an icon).
  */
+/**
+ * An entry that put the focus somewhere else on purpose – the field it jumps to („Zahlung erfassen“), a dialog it
+ * opened – keeps it there. Only a menu closed without such a move (Escape, an entry that just runs) gives the focus
+ * back to its button, Radix's default. The menu returns the focus after its closing animation, so the entry's own
+ * focus has already landed by then.
+ */
+function keepMovedFocus(event: Event) {
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected) event.preventDefault();
+}
+
 export function OverflowMenu({ items, label, trigger, align = "end", className }: { items: readonly (MenuItem | false | null | undefined)[]; label: string; trigger?: ReactNode; align?: "start" | "end"; className?: string }) {
   const entries = items.filter(Boolean) as MenuItem[];
   if (!entries.length) return null;
@@ -45,7 +56,7 @@ export function OverflowMenu({ items, label, trigger, align = "end", className }
           </button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} aria-label={label} collisionPadding={8} className="max-w-[calc(100vw-1rem)]">
+      <DropdownMenuContent align={align} aria-label={label} collisionPadding={8} onCloseAutoFocus={keepMovedFocus} className="max-w-[calc(100vw-1rem)]">
         {entries.map((item, index) => {
           if (item.kind === "separator") return <DropdownMenuSeparator key={index} />;
           if (item.kind === "label") return <DropdownMenuLabel key={index} className="font-sans text-sm font-medium text-ink-muted">{item.label}</DropdownMenuLabel>;

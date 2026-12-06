@@ -76,9 +76,11 @@ export function PaymentsTab({
   const reminders = [...(invoice.reminders ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.level - b.level);
 
   const record = () => {
-    const value = parseAmount(amount);
+    // An empty field takes the open amount the field already shows; the confirmation names what was recorded.
+    const whole = !amount.trim();
+    const value = whole ? Math.round(balance.remainingAmount * 100) / 100 : parseAmount(amount);
     if (value <= 0) {
-      setAmountError(de ? "Bitte einen Betrag größer als 0 eingeben, z. B. 120,50." : "Enter an amount greater than 0, e.g. 120.50.");
+      setAmountError(de ? "Bitte einen Betrag größer als 0 eingeben, z. B. 120,50, oder das Feld für den offenen Betrag leer lassen." : "Enter an amount greater than 0, e.g. 120.50, or leave the field empty for the open amount.");
       document.getElementById(PAYMENT_AMOUNT_ID)?.focus();
       return;
     }
@@ -95,7 +97,10 @@ export function PaymentsTab({
     setReference("");
     setMethod("bank_transfer");
     setAmountError("");
-    setRecorded(de ? `Zahlung über ${formatMoney(value, currency, locale)} erfasst.` : `Payment of ${formatMoney(value, currency, locale)} recorded.`);
+    const money = formatMoney(value, currency, locale);
+    setRecorded(whole
+      ? (de ? `Zahlung über ${money} erfasst, der ganze offene Betrag.` : `Payment of ${money} recorded, the whole open amount.`)
+      : (de ? `Zahlung über ${money} erfasst.` : `Payment of ${money} recorded.`));
   };
 
   return (
@@ -155,7 +160,7 @@ export function PaymentsTab({
 
       {!balance.isFullyPaid && (
         <FormSection id="zahlung-erfassen" as={as} title={t(language, "invoices.addPayment")} description={de ? "Für Teilzahlungen oder den vollständigen Zahlungseingang." : "For partial or full payments."}>
-          <Field label={t(language, "invoices.paymentAmount")} id={PAYMENT_AMOUNT_ID} error={amountError || undefined} hint={de ? `Offen: ${formatMoney(balance.remainingAmount, currency, locale)}` : `Open: ${formatMoney(balance.remainingAmount, currency, locale)}`}>
+          <Field label={t(language, "invoices.paymentAmount")} id={PAYMENT_AMOUNT_ID} error={amountError || undefined} hint={de ? `Offen: ${formatMoney(balance.remainingAmount, currency, locale)}. Leer gelassen wird der ganze offene Betrag erfasst.` : `Open: ${formatMoney(balance.remainingAmount, currency, locale)}. Left empty, the whole open amount is recorded.`}>
             <Input inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setAmountError(""); setRecorded(""); }} placeholder={formatMoney(balance.remainingAmount, currency, locale)} />
           </Field>
           <Field label={t(language, "invoices.paymentDate")}>
