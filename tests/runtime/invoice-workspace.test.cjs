@@ -8,7 +8,7 @@ const { createLoader } = require('./helpers/load-typescript.cjs');
 const { isValidPersistedData } = require('../../electron/storage-validation.cjs');
 
 const load = createLoader();
-const { withCustomer } = load('src/lib/documents.ts');
+const { withCustomer, profileComparison, applyProfileFields } = load('src/lib/recipient.ts');
 const { buyerEmailSource, effectiveParty, withContact, profileEInvoiceEmail } = load('src/lib/einvoice/derived.ts');
 const { prepareEInvoice } = load('src/lib/einvoice/index.ts');
 const readiness = load('src/lib/einvoice/readiness.ts');
@@ -124,13 +124,19 @@ test('the sender e-mail and its electronic address follow the contact lines the 
   assert.equal(withContact(routed, 'seller', 'buero@muster-haustechnik.example').einvoice.seller.electronicAddress, 'rechnung@muster-haustechnik.example');
 });
 
-test('choosing the same customer again refreshes the lines and lets a copied e-mail follow; another customer resets the output', () => {
+test('choosing the same customer again overwrites nothing; the profile changes are offered and taken over on request', () => {
+  // 1.5.1: the same customer completes the document only. Before, choosing it again replaced address and contact
+  // silently; now the changed fields are offered (`profileComparison`) and taken over field by field.
   const legacy = invoice({ customerId: 'k', recipient: { name: kiessling.name, address: kiessling.address, contact: kiessling.contact }, einvoice: { ...invoice().einvoice, buyer: { email: 'verwaltung@kiessling-partner.example' }, output: 'zugferd' } });
   const moved = { ...kiessling, address: 'Neue Straße 2\n12355 Musterstadt', contact: 'Tel. 030 23125 108\nbuchhaltung@kiessling-partner.example', email: 'buchhaltung@kiessling-partner.example' };
   const again = withCustomer(legacy, moved, 0.19, []);
-  assert.equal(again.recipient.address, 'Neue Straße 2\n12355 Musterstadt');
-  assert.equal(buyerEmail(again), 'buchhaltung@kiessling-partner.example');
+  assert.equal(again.recipient.address, kiessling.address, 'nothing overwritten');
   assert.equal(again.einvoice.output, 'zugferd', 'same customer: the chosen output stays');
+  const offered = profileComparison(again, moved);
+  assert.deepEqual(offered.map((entry) => [entry.key, entry.kind]), [['address', 'conflict'], ['contact', 'conflict']]);
+  const updated = applyProfileFields(again, moved, ['address', 'contact']);
+  assert.equal(updated.recipient.address, 'Neue Straße 2\n12355 Musterstadt');
+  assert.equal(buyerEmail(updated), 'buchhaltung@kiessling-partner.example', 'the copied e-mail follows the new contact lines');
   const other = withCustomer(legacy, bezirksamt, 0.19, []);
   assert.equal(other.einvoice.output, undefined);
   assert.equal(other.einvoice.buyerReference, '04011000-1234512345-06');

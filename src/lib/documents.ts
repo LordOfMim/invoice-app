@@ -15,7 +15,6 @@ import { CURRENT_CALC_VERSION, computeCreditTotal, computeInvoicePayable, comput
 import { roundMoney } from "@/lib/money";
 import { addDays, todayLocalISO } from "@/lib/date";
 import { createInvoiceFromDefaults, dueDateFor, newId, remapLineIdKeys } from "@/lib/defaults";
-import { profileEInvoiceEmail, withContact } from "@/lib/einvoice/derived";
 
 /*
  * Rules for the document features added in 1.3: reverse charge (§ 13b UStG), advance and final invoices, quotes,
@@ -196,35 +195,6 @@ export function switchReverseCharge(invoice: Invoice, enabled: boolean, defaultT
 /** Tax rate a new position starts with on this invoice. */
 export function lineTaxRateFor(invoice: Pick<Invoice, "reverseCharge">, defaultTaxRate: number | undefined): number | undefined {
   return invoice.reverseCharge ? 0 : defaultTaxRate;
-}
-
-/**
- * Taking a customer over into an invoice or quote (the editor's customer picker and „Rechnung schreiben“ on the
- * customer page): name, address and contact as printed, plus what the e-invoice needs from the customer's profile
- * (VAT ID, Leitweg-ID, and the e-mail where the contact lines do not already carry it, see `profileEInvoiceEmail`).
- * Choosing the same customer again only refreshes name, address and contact. A customer marked for § 13b switches
- * the document to reverse charge; it is never switched off silently.
- */
-export function withCustomer(document: Invoice, customer: Customer, defaultTaxRate: number | undefined, products: readonly Product[] = []): Invoice {
-  const recipient = { salutation: customer.salutation, name: customer.name, address: customer.address };
-  let next: Invoice;
-  if (customer.id === document.customerId) {
-    next = withContact({ ...document, recipient: { ...document.recipient, ...recipient } }, "buyer", customer.contact);
-  } else {
-    const taxId = customer.taxId?.replace(/\s+/g, "").toUpperCase() ?? "";
-    const vatId = /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(taxId) ? taxId : undefined;
-    const email = profileEInvoiceEmail(customer);
-    const buyerReference = customer.buyerReference?.trim() || undefined;
-    const buyer = vatId || email ? { ...(vatId ? { vatId } : {}), ...(email ? { email } : {}) } : undefined;
-    next = {
-      ...document,
-      customerId: customer.id,
-      // A different customer: the previous recipient's e-invoice details and the output chosen for them go.
-      einvoice: document.einvoice || buyer || buyerReference ? { ...(document.einvoice ?? {}), buyer, buyerReference, output: undefined } : undefined,
-      recipient: { ...recipient, contact: customer.contact },
-    };
-  }
-  return customer.reverseCharge && !document.reverseCharge ? switchReverseCharge(next, true, defaultTaxRate, products) : next;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

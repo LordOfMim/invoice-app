@@ -4,7 +4,7 @@ import { roundMoney } from "../money";
 import { effectiveParty, effectivePaymentTerms, unitCodeFor } from "./derived";
 import { taxExemptionFor } from "./taxExemption";
 
-export { buyerEmailSource, derivedPaymentTerms, effectiveParty, effectivePaymentTerms, firstEmail, firstPhone, paymentTermDaysIn, paymentTermsConflict, splitPostalAddress, unitCodeFor, withContact } from "./derived";
+export { buyerEmailSource, derivedPaymentTerms, effectiveParty, effectivePaymentTerms, firstEmail, firstPhone, paymentTermDaysIn, paymentTermsConflict, postalAddressLine, splitPostalAddress, unitCodeFor, withContact } from "./derived";
 export { suggestedExemptionReason, TAX_EXEMPTIONS, taxExemptionFor, type TaxCategory, type TaxExemption } from "./taxExemption";
 
 export type EInvoiceFormat = "xrechnung" | "zugferd";
@@ -20,6 +20,8 @@ export type EInvoiceDocument = {
   seller: EInvoicePartyData; buyer: EInvoicePartyData;
   buyerReference: string; paymentMeansCode: string; iban: string; bic: string;
   accountName: string; paymentTerms: string; serviceDate: string;
+  /** BT-13, the customer's order number (since 1.5.1); absent when the invoice names none. */
+  orderReference?: string;
   taxExemptionReason: string;
   /** BT-121: VATEX code of the 0 % reason (e.g. VATEX-EU-IC); empty when the category has no single code. */
   taxExemptionReasonCode?: string;
@@ -168,7 +170,7 @@ export function prepareEInvoice(invoice: Invoice, format: EInvoiceFormat): { ok:
   if (deductions.length) extraNotes.push(`Abzüglich bereits gestellter Abschlagsrechnungen: ${deductions.map((item) => `${item.number || "ohne Nummer"}${item.date ? ` vom ${germanDate(item.date)}` : ""} über ${amountText(item.gross)} (darin Umsatzsteuer ${amountText(item.tax)})`).join("; ")}. Restbetrag: ${amountText(totals.payable)}.`);
   const document: EInvoiceDocument = {
     number: text(invoice.invoiceNumber), date: invoice.invoiceDate, dueDate: invoice.dueDate, currency,
-    seller, buyer, buyerReference: text(details.buyerReference), paymentMeansCode, iban, bic: text(details.bic), accountName: text(details.accountName), paymentTerms: effectivePaymentTerms(invoice), serviceDate: details.serviceDate ?? "", taxExemptionReason: text(details.taxExemptionReason),
+    seller, buyer, buyerReference: text(details.buyerReference), ...(text(details.orderReference) ? { orderReference: text(details.orderReference) } : {}), paymentMeansCode, iban, bic: text(details.bic), accountName: text(details.accountName), paymentTerms: effectivePaymentTerms(invoice), serviceDate: details.serviceDate ?? "", taxExemptionReason: text(details.taxExemptionReason),
     ...(exemption?.code ? { taxExemptionReasonCode: exemption.code } : {}),
     ...(zeroCategory === "K" ? { deliverTo: { name: buyer.name, street: buyer.street, postalCode: buyer.postalCode, city: buyer.city, countryCode: buyer.countryCode } } : {}),
     lines, taxes: [...groups.values()].map(({ rate, category, basis, amount }) => ({ rate, category, basis, amount })), totals, deductions, projectReference, extraNotes,

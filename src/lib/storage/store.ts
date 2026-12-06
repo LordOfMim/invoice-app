@@ -24,8 +24,9 @@ import {
   convertInvoiceAmountToCurrency,
 } from "@/lib/calc";
 import { addDays, isDateOnly, addMonthsAnchored, dateToLocalISO, daysBetweenDateOnly, monthKey, parseDateOnly, todayLocalISO } from "@/lib/date";
-import { createDeclaration, createQuoteFromDefaults, currentSender, invoiceFromQuote, QUOTE_VALIDITY_DAYS, switchReverseCharge, withSellerDefaults, type DeclarationDefaults } from "@/lib/documents";
+import { createDeclaration, createQuoteFromDefaults, currentSender, invoiceFromQuote, QUOTE_VALIDITY_DAYS, withSellerDefaults, type DeclarationDefaults } from "@/lib/documents";
 import { roundMoney } from "@/lib/money";
+import { applyProfileFields, fillFromProfile, profileComparison, takeOverCustomer } from "@/lib/recipient";
 import { 
   createDefaultSettings, 
   createInvoiceFromDefaults, 
@@ -610,6 +611,23 @@ export function deleteInvoice(adapter: StorageAdapter, id: string): void {
   saveData(adapter, { ...data, settings, invoices, creditNotes, quotes, contractorDeclarations });
 }
 
+/**
+ * A document made from another one (duplicate, the default invoice, a quote turned into an invoice) is completed from
+ * its customer's profile as it is today: empty fields are filled, values still unchanged from an earlier takeover
+ * follow the profile, values edited by hand (or of unknown origin, 1.5 and older) stay and are offered in the mask
+ * (see `profileComparison`), and a payment term stated in the profile sets the new due date.
+ */
+function completeFromCustomer(document: Invoice, data: PersistedDataV1): Invoice {
+  const customer = document.customerId ? data.customers.find((entry) => entry.id === document.customerId) : undefined;
+  if (!customer) return document;
+  const options = { draft: true, settings: data.settings, defaultTaxRate: data.settings.defaultTaxRate, products: data.products };
+  const filled = fillFromProfile(document, customer, options).document;
+  const keys = profileComparison(filled, customer)
+    .filter((entry) => entry.kind === "update" || (entry.key === "paymentTermDays" && document.documentKind !== "quote"))
+    .map((entry) => entry.key);
+  return keys.length ? applyProfileFields(filled, customer, keys, options) : filled;
+}
+
 export function createInvoice(adapter: StorageAdapter): Invoice {
   const data = loadData(adapter);
   const today = todayLocalISO();
@@ -618,12 +636,12 @@ export function createInvoice(adapter: StorageAdapter): Invoice {
   const defaultInvoice = defaultInvoiceId ? data.invoices.find((inv) => inv.id === defaultInvoiceId) ?? null : null;
 
   const invoice = defaultInvoice
-    ? withSellerDefaults({
+    ? completeFromCustomer(withSellerDefaults({
         ...duplicateInvoice(defaultInvoice),
         sender: currentSender(defaultInvoice.sender, data.settings),
         invoiceDate: today,
         dueDate: dueDateFor(today, data.settings),
-      }, data.settings)
+      }, data.settings), data)
     : createInvoiceFromDefaults(data.settings);
 
   saveData(adapter, { ...data, invoices: [invoice, ...data.invoices] });
@@ -636,7 +654,7 @@ export function duplicateInvoiceById(adapter: StorageAdapter, id: string): Invoi
   if (!existing) return null;
   // The copy is today's work: dated today, due after the usual payment term (not the original's dates).
   const today = todayLocalISO();
-  const dup: Invoice = { ...duplicateInvoice(existing), invoiceDate: today, dueDate: dueDateFor(today, data.settings) };
+  const dup: Invoice = completeFromCustomer({ ...duplicateInvoice(existing), invoiceDate: today, dueDate: dueDateFor(today, data.settings) }, data);
   saveData(adapter, { ...data, invoices: [dup, ...data.invoices] });
   return dup;
 }
@@ -1068,17 +1086,10 @@ function writeRecurringRun(
   }
 
   // Create invoice from recurring template. Sender and recipient are read now: the settings and the customer record
-  // may have changed since the schedule was set up. The customer's E-Rechnung details come along as on every invoice.
+  // may have changed since the schedule was set up. A linked customer is taken over exactly as in the editor
+  // (`takeOverCustomer`: address, e-invoice details, payment term and § 13b from the profile).
   const customer = recurring.customerId ? data.customers.find((entry) => entry.id === recurring.customerId) : undefined;
-  const customerVatId = customer?.taxId?.replace(/\s+/g, "").toUpperCase();
-  const buyer = {
-    ...(customerVatId && /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(customerVatId) ? { vatId: customerVatId } : {}),
-    ...(customer?.email?.trim() ? { email: customer.email.trim() } : {}),
-  };
-  const baseEInvoice = data.settings.defaultEInvoice ? structuredClone(data.settings.defaultEInvoice) : undefined;
-  const einvoice = customer && (Object.keys(buyer).length || customer.buyerReference?.trim())
-    ? { ...(baseEInvoice ?? {}), ...(Object.keys(buyer).length ? { buyer } : {}), ...(customer.buyerReference?.trim() ? { buyerReference: customer.buyerReference.trim() } : {}) }
-    : baseEInvoice;
+  const einvoice = data.settings.defaultEInvoice ? structuredClone(data.settings.defaultEInvoice) : undefined;
   const draft: Invoice = {
     schemaVersion: 1,
     id: newId(),
@@ -1088,10 +1099,8 @@ function writeRecurringRun(
     // Tax numbers and bank details for the printed footer and the E-Rechnung, as on every new invoice.
     einvoice,
     sender: currentSender(recurring.sender, data.settings),
-    recipient: customer
-      ? { salutation: customer.salutation, name: customer.name, address: customer.address, contact: customer.contact }
-      : { ...recurring.recipient },
-    customerId: recurring.customerId,
+    recipient: customer ? { name: "", address: "", contact: "" } : { ...recurring.recipient },
+    customerId: customer ? undefined : recurring.customerId,
     lineItems: recurring.lineItems.map((li) => ({ ...li, id: newId() })),
     footerText: recurring.footerText,
     footerLeftText: data.settings.defaultFooterLeftText ?? "",
@@ -1113,13 +1122,9 @@ function writeRecurringRun(
   };
   // A customer marked for § 13b gets the invoice without VAT, exactly as when the customer is chosen in the editor
   // (the tax rates of the schedule are remembered, so the switch can still be taken back on the draft).
-  let invoice = draft;
-  if (customer?.reverseCharge) {
-    // The E-Rechnung needs the customer's VAT ID for reverse charge; it comes along as in the editor.
-    const taxId = customer.taxId?.replace(/\s+/g, "").toUpperCase() ?? "";
-    const withBuyer = /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(taxId) ? { ...draft, einvoice: { ...(draft.einvoice ?? {}), buyer: { ...(draft.einvoice?.buyer ?? {}), vatId: taxId } } } : draft;
-    invoice = switchReverseCharge(withBuyer, true, data.settings.defaultTaxRate, data.products);
-  }
+  const invoice = customer
+    ? takeOverCustomer(draft, customer, { draft: true, settings: data.settings, defaultTaxRate: data.settings.defaultTaxRate, products: data.products }).document
+    : draft;
 
   saveData(adapter, { 
     ...data, 
@@ -1603,7 +1608,7 @@ export function duplicateQuoteById(adapter: StorageAdapter, id: string): Invoice
   if (!existing) return null;
   // Dated today and valid for the usual period, so the copy is not "expired" from the start.
   const today = todayLocalISO();
-  const copy: Invoice = { ...duplicateInvoice(existing), documentKind: "quote", quoteStatus: "open", invoiceDate: today, dueDate: addDays(today, QUOTE_VALIDITY_DAYS) };
+  const copy: Invoice = completeFromCustomer({ ...duplicateInvoice(existing), documentKind: "quote", quoteStatus: "open", invoiceDate: today, dueDate: addDays(today, QUOTE_VALIDITY_DAYS) }, data);
   saveData(adapter, { ...data, quotes: [copy, ...(data.quotes ?? [])] });
   return copy;
 }
@@ -1625,7 +1630,9 @@ export function convertQuoteToInvoice(adapter: StorageAdapter, quoteId: string):
   if (!quote) return null;
   const existing = quote.convertedInvoiceId ? data.invoices.find((inv) => inv.id === quote.convertedInvoiceId) : undefined;
   if (existing) return existing;
-  const invoice = invoiceFromQuote(quote, data.settings);
+  // The quote's agreed content stays; the recipient's invoice details (VAT ID, Leitweg-ID, e-invoice address) that
+  // a quote does not carry are completed from the profile as it is today.
+  const invoice = completeFromCustomer(invoiceFromQuote(quote, data.settings), data);
   const quotes = (data.quotes ?? []).map((candidate) =>
     candidate.id === quoteId ? { ...candidate, quoteStatus: "accepted" as const, convertedInvoiceId: invoice.id, updatedAt: nowIso() } : candidate);
   saveData(adapter, { ...data, invoices: [invoice, ...data.invoices], quotes });

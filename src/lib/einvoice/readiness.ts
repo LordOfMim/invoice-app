@@ -1,5 +1,6 @@
 import { isDraftInvoice } from "../calc";
 import type { Customer, Invoice } from "../domain";
+import { foreignValues } from "../recipient";
 import { prepareEInvoice, type EInvoiceError, type EInvoiceFormat } from "./index";
 
 /*
@@ -66,13 +67,15 @@ const TAX_NUMBER_IN_TEXT = /steuer[-\s]?n(?:umme)?r|st\.?[-\s]?nr|ust\.?[-\s]?id
  * The format an invoice is heading for when nobody chose one: XRechnung when the recipient gave a buyer reference
  * (Leitweg-ID, usually a public authority), otherwise the ZUGFeRD-PDF, which every recipient can also read as a PDF.
  */
-export function suggestedFormat(invoice: Pick<Invoice, "einvoice">, customer?: Pick<Customer, "buyerReference">): EInvoiceFormat {
+export function suggestedFormat(invoice: Pick<Invoice, "einvoice">, customer?: Pick<Customer, "buyerReference" | "preferredOutput">): OutputChoice {
+  // The output the customer asked for (profile, since 1.5.1) comes first.
+  if (customer?.preferredOutput === "zugferd" || customer?.preferredOutput === "xrechnung" || customer?.preferredOutput === "pdf") return customer.preferredOutput;
   return text(invoice.einvoice?.buyerReference) || text(customer?.buyerReference) ? "xrechnung" : "zugferd";
 }
 
 /** The area of the mask a field key of the check belongs to. */
 export function areaOf(field: string): FormArea {
-  if (field.startsWith("recipient.")) return "recipient";
+  if (field.startsWith("recipient.") || field === "customer") return "recipient";
   if (field.startsWith("sender.")) return "sender";
   if (field === "currency") return "extras";
   if (field === "buyer" || field.startsWith("einvoice.buyer.") || field === "einvoice.buyerReference") return "recipient";
@@ -124,8 +127,8 @@ function maskMessage(error: EInvoiceError, control: string, format: OutputChoice
   const party = /^einvoice\.(seller|buyer)\.([A-Za-z]+)$/.exec(field);
   if (party && control.endsWith(".address")) {
     const who = party[1] === "buyer" ? "des Empfängers" : "Ihrer Anschrift";
-    if (party[2] === "countryCode") return { label: "Land", message: `Das Land ${who} ist nicht erkennbar. Schreiben Sie es als letzte Zeile in die Adresse, z. B. „Österreich“.` };
-    if (party[2] === "street") return { label: "Straße", message: `Straße und Hausnummer ${who} fehlen. Sie stehen in der Zeile über Postleitzahl und Ort.` };
+    if (party[2] === "countryCode") return { label: "Land", message: `Das Land ${who} ist nicht erkennbar. Schreiben Sie es als letzte Zeile in die Adresse, z. B. „Österreich“${party[1] === "buyer" ? ", oder wählen Sie es im Kundenprofil unter „Land“" : ""}.` };
+    if (party[2] === "street") return { label: "Straße", message: `Straße und Hausnummer ${who} fehlen. Schreiben Sie sie in eine Zeile über Postleitzahl und Ort.` };
     return { label: "Postleitzahl und Ort", message: `Postleitzahl und Ort ${who} sind nicht erkennbar. Schreiben Sie sie in eine eigene Zeile, z. B. „12345 Musterstadt“.` };
   }
   if (party && control === "einvoice.buyer.email") {
@@ -139,6 +142,7 @@ function maskMessage(error: EInvoiceError, control: string, format: OutputChoice
         : { label: "Ihre E-Mail-Adresse", message: `Ihre E-Mail-Adresse fehlt ${forFormat}. Tragen Sie sie in Ihre Kontaktzeilen ein.` };
   }
   if (field === "recipient.address") return { label: "Anschrift des Empfängers", message };
+  if (field === "customer") return { label: "Angaben des vorherigen Kunden", message };
   if (field === "sender.address") return { label: "Ihre Anschrift", message };
   if (field === "einvoice.buyerReference") return { label: "Leitweg-ID oder Käuferreferenz", message: "Die XRechnung braucht die Leitweg-ID oder eine andere Käuferreferenz des Empfängers. Übernehmen Sie sie genau so, wie der Empfänger sie mitgeteilt hat." };
   if (field === "einvoice.iban") return { label: "IBAN", message: message.replace(/^Bankverbindung: /, "") };
@@ -171,6 +175,7 @@ export function hasSellerTaxNumber(invoice: Invoice): boolean {
 function basicItems(invoice: Invoice, kind: "invoice" | "quote"): EInvoiceError[] {
   const errors: EInvoiceError[] = [];
   if (!text(invoice.recipient.name)) errors.push({ field: "buyer", message: "Der Name des Empfängers fehlt." });
+
   if (!text(invoice.recipient.address)) errors.push({ field: "recipient.address", message: "Die Anschrift des Empfängers fehlt." });
   if (!text(invoice.sender.name)) errors.push({ field: "seller", message: "Ihr Name bzw. Firmenname als Absender fehlt." });
   if (!text(invoice.sender.address)) errors.push({ field: "sender.address", message: "Ihre Anschrift als Absender fehlt." });
@@ -178,6 +183,12 @@ function basicItems(invoice: Invoice, kind: "invoice" | "quote"): EInvoiceError[
   if (kind === "invoice" && !hasSellerTaxNumber(invoice)) errors.push({ field: "einvoice.seller.taxId", message: "Steuernummer oder USt-IdNr. des Absenders fehlt (§ 14 UStG)." });
   if (kind === "invoice" && !text(invoice.invoiceNumber)) errors.push({ field: "invoiceNumber", message: "Die Rechnungsnummer fehlt." });
   return errors;
+}
+
+/** Values of another customer's profile next to a new recipient name (after „Angaben behalten“): decided, never guessed. */
+function foreignItems(invoice: Invoice): EInvoiceError[] {
+  const foreign = foreignValues(invoice);
+  return foreign ? [{ field: "customer", message: `${foreign.values.map((entry) => entry.label).join(", ")}: noch von ${foreign.from}. Entfernen oder für diesen Empfänger behalten.` }] : [];
 }
 
 /** An empty address is one open detail („Anschrift fehlt“), not one per address part the check could not read. */
@@ -228,7 +239,7 @@ function inFormOrder(items: OpenItem[]): OpenItem[] {
  */
 export function readinessFor(invoice: Invoice, format: OutputChoice, extra: readonly EInvoiceError[] = [], kind: "invoice" | "quote" = "invoice"): Readiness {
   const draft = kind === "invoice" && isDraftInvoice(invoice);
-  const findings = format === "pdf" || kind === "quote" ? basicItems(invoice, kind) : prepareEInvoice(invoice, format).errors;
+  const findings = [...(format === "pdf" || kind === "quote" ? basicItems(invoice, kind) : prepareEInvoice(invoice, format).errors), ...foreignItems(invoice)];
   const all = inFormOrder(oneMessagePerEmptyAddress(invoice, unique([...findings, ...extra.filter((error) => !findings.some((known) => known.field === error.field && known.message === error.message))]
     .map((error) => toItem(invoice, format, error)))));
   const later = all.filter((item) => draft && item.field === "invoiceNumber");

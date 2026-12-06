@@ -32,15 +32,17 @@ async function renderZugferdPdf(d, assetsDir) {
   }
   doc.font('Regular').fontSize(10).fillColor('#52636c');
   text(`${label.invoiceNumberLabel || 'Rechnungsnummer'}: ${d.number}\n${label.invoiceDateLabel || 'Rechnungsdatum'}: ${day(d.date)}\n${label.dueDateLabel || 'Fällig am'}: ${day(d.dueDate)}`, 48, 91, 490, { lineGap: 3 });
-  const partyText = p => `${p.name}\n${p.street}\n${p.postalCode} ${p.city}\n${p.countryCode}`;
+  const partyText = p => [p.name, p.street, p.addressLine2, p.addressLine3, `${p.postalCode} ${p.city}`, p.countryCode].filter(line => typeof line === 'string' && line.trim()).join('\n');
   doc.font('Bold').fillColor('#182b35').fontSize(9);
   text(label.senderHeading || 'Rechnungssteller', 48, 164, 235); text(label.recipientHeading || 'Rechnungsempfänger', 315, 164, 230);
   doc.font('Regular').fontSize(10);
   const sellerH = doc.heightOfString(partyText(d.seller), { width: 235 });
-  const buyerH = doc.heightOfString(partyText(d.buyer), { width: 230 });
-  text(partyText(d.seller), 48, 184, 235, { lineGap: 2 }); text(partyText(d.buyer), 315, 184, 230, { lineGap: 2 });
+  // The recipient's VAT ID (needed for § 13b and EU deliveries) is printed under the recipient, as in the XML.
+  const buyerText = [partyText(d.buyer), d.buyer.vatId && `USt-IdNr.: ${d.buyer.vatId}`].filter(Boolean).join('\n');
+  const buyerH = doc.heightOfString(buyerText, { width: 230 });
+  text(partyText(d.seller), 48, 184, 235, { lineGap: 2 }); text(buyerText, 315, 184, 230, { lineGap: 2 });
   doc.y = 195 + Math.max(sellerH, buyerH) + 14;
-  for (const line of [d.buyerReference && `Käuferreferenz: ${d.buyerReference}`, d.serviceDate && `${label.serviceDateLabel || 'Leistungsdatum'}: ${day(d.serviceDate)}`, d.projectReference && `${label.projectReferenceLabel || 'Bauvorhaben'}: ${d.projectReference}`].filter(Boolean)) { text(line, 48, doc.y, 499); doc.moveDown(0.4); }
+  for (const line of [d.buyerReference && `Käuferreferenz: ${d.buyerReference}`, d.orderReference && `Bestellnummer: ${d.orderReference}`, d.serviceDate && `${label.serviceDateLabel || 'Leistungsdatum'}: ${day(d.serviceDate)}`, d.projectReference && `${label.projectReferenceLabel || 'Bauvorhaben'}: ${d.projectReference}`].filter(Boolean)) { text(line, 48, doc.y, 499); doc.moveDown(0.4); }
   doc.moveDown(0.8);
   const header = () => {
     const y = doc.y;

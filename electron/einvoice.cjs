@@ -63,6 +63,9 @@ function assertDocument(d) {
   if (d.totals.payable !== undefined && !close(round(d.totals.total - prepaid), d.totals.payable)) throw new Error('Der Restbetrag stimmt nicht mit Rechnungsbetrag und Abschlägen überein.');
   if (d.deductions !== undefined && (!Array.isArray(d.deductions) || d.deductions.length > 500 || !close(round(d.deductions.reduce((s, x) => s + x.gross, 0)), prepaid))) throw new Error('Die Liste der Abschlagsrechnungen stimmt nicht mit dem abgezogenen Betrag überein.');
   if (d.extraNotes !== undefined && (!Array.isArray(d.extraNotes) || d.extraNotes.some(n => typeof n !== 'string'))) throw new Error('Ungültige E-Rechnungsdaten.');
+  // Optional since 1.5.1: further address lines and the buyer's order number (BT-13).
+  for (const p of [d.seller, d.buyer]) if ([p.addressLine2, p.addressLine3].some(v => v !== undefined && typeof v !== 'string')) throw new Error('Ungültige E-Rechnungsdaten.');
+  if (d.orderReference !== undefined && (typeof d.orderReference !== 'string' || d.orderReference.length > 200)) throw new Error('Ungültige E-Rechnungsdaten.');
   if (d.lines.some(l => l.taxCategory === 'AE') && !(typeof d.buyer.vatId === 'string' && d.buyer.vatId.trim())) throw new Error('Bei Steuerschuldnerschaft des Leistungsempfängers fehlt die Umsatzsteuer-ID des Empfängers.');
   if (d.lines.some(l => l.taxCategory === 'K') && ![d.buyer.vatId, d.seller.vatId].every(v => typeof v === 'string' && v.trim())) throw new Error('Bei einer innergemeinschaftlichen Lieferung fehlen Umsatzsteuer-IDs.');
   // Optional since the deliver-to address and the exemption reason code exist; older documents carry neither.

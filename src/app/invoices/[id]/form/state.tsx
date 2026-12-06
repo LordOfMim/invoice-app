@@ -4,10 +4,14 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import type { AppSettings, CreditNote, Customer, Invoice, InvoiceLineItem, Product } from "@/lib/domain";
 import type { StorageAdapter } from "@/lib/storage/types";
 import { computeInvoiceBalance, isDraftInvoice } from "@/lib/calc";
-import { switchReverseCharge, withCustomer } from "@/lib/documents";
+import { switchReverseCharge } from "@/lib/documents";
+import {
+  acceptForeignValues, applyProfileFields, clearRecipient, dropForeignValues, foreignValues, noticeText, profileComparison, takeOverCustomer,
+  unlinkKeepingCopy, type ComparisonEntry, type ForeignValue, type ProfileFieldKey,
+} from "@/lib/recipient";
 import { liveEInvoiceErrors, type EInvoiceCheck } from "@/lib/einvoice/live";
 import { messageAt, readinessFor, suggestedFormat, type FormArea, type OpenItem, type OutputChoice, type Readiness } from "@/lib/einvoice/readiness";
-import { updateInvoice, upsertInvoice } from "@/lib/storage/store";
+import { updateInvoice, upsertCustomer, upsertInvoice } from "@/lib/storage/store";
 import { usePersistedData } from "@/lib/storage/useStore";
 import { fieldId } from "../fields";
 
@@ -40,7 +44,22 @@ export type InvoiceFormState = {
   updateLineItem: (lineItemId: string, updater: (item: InvoiceLineItem) => InvoiceLineItem) => void;
   removeLineItem: (lineItemId: string) => void;
   moveLineItem: (lineItemId: string, offset: -1 | 1) => void;
+  /** Another customer replaces the recipient; the same one is completed (see `takeOverCustomer`). */
   selectCustomer: (customerId: string) => void;
+  /** Removes the link to the customer: keep the values as a copy, or clear the recipient for another one. */
+  unlinkCustomer: (mode: "keep" | "clear") => void;
+  /** What the last change of the recipient did, with a way back. */
+  recipientNotice: { lines: string[]; undo?: Invoice } | null;
+  dismissRecipientNotice: () => void;
+  undoRecipientChange: () => void;
+  /** Drafts and quotes: where the document differs from the linked customer's profile today. */
+  comparison: ComparisonEntry[];
+  applyComparison: (keys: readonly ProfileFieldKey[]) => void;
+  /** Values that still belong to the previous customer after „Angaben behalten“ and a new name. */
+  foreign: { from: string; values: ForeignValue[] } | null;
+  resolveForeign: (keep: boolean) => void;
+  /** Writes a value of this document back into the linked customer's profile („Im Kundenprofil merken“). */
+  rememberInProfile: (key: "vatId" | "buyerReference" | "email") => void;
   setReverseCharge: (enabled: boolean) => void;
   format: OutputChoice;
   suggested: OutputChoice;
@@ -116,6 +135,7 @@ export function InvoiceFormProvider({ id, kind = "invoice", showArea, children, 
   const [allRevealed, setAllRevealed] = useState(false);
   const [senderOpenState, setSenderOpen] = useState<boolean | null>(null);
   const [check, setCheck] = useState<EInvoiceCheck | undefined>(undefined);
+  const [recipientNotice, setRecipientNotice] = useState<{ lines: string[]; undo?: Invoice } | null>(null);
   const showAreaRef = useRef(showArea);
   showAreaRef.current = showArea;
 
@@ -198,6 +218,12 @@ export function InvoiceFormProvider({ id, kind = "invoice", showArea, children, 
   if (!adapter || !data) return <>{fallback}</>;
   if (!invoice || !readiness) return <>{missing ?? fallback}</>;
 
+  const editable = kind === "quote" || isDraftInvoice(invoice);
+  const takeOverOptions = { draft: editable, settings, defaultTaxRate: settings?.defaultTaxRate, products };
+  const comparison = customer && editable ? profileComparison(invoice, customer) : [];
+  const foreign = foreignValues(invoice);
+  const report = (before: Invoice, lines: string[]) => setRecipientNotice(lines.length ? { lines, undo: before } : null);
+
   const errorAt = (control: string) => {
     const message = messageAt(readiness, control);
     if (!message) return undefined;
@@ -229,9 +255,47 @@ export function InvoiceFormProvider({ id, kind = "invoice", showArea, children, 
     removeLineItem,
     moveLineItem,
     selectCustomer: (customerId: string) => {
-      if (!customerId) { save({ ...invoice, customerId: undefined }); return; }
       const chosen = customers.find((entry) => entry.id === customerId);
-      if (chosen) save(withCustomer(invoice, chosen, settings?.defaultTaxRate, products));
+      if (!chosen) return;
+      const result = takeOverCustomer(invoice, chosen, takeOverOptions);
+      save(result.document);
+      report(invoice, noticeText(result.notices, invoice));
+    },
+    unlinkCustomer: (mode: "keep" | "clear") => {
+      if (mode === "keep") {
+        save(unlinkKeepingCopy(invoice));
+        setRecipientNotice({ lines: ["Verknüpfung gelöst. Die Angaben bleiben als Kopie; ändern Sie sie hier, das Kundenprofil bleibt unverändert."], undo: invoice });
+        return;
+      }
+      const result = clearRecipient(invoice, takeOverOptions);
+      save(result.document);
+      report(invoice, ["Empfänger geleert. Nichts vom vorherigen Kunden bleibt in diesem Dokument.", ...noticeText(result.notices, invoice)]);
+    },
+    recipientNotice,
+    dismissRecipientNotice: () => setRecipientNotice(null),
+    undoRecipientChange: () => {
+      if (recipientNotice?.undo) save({ ...recipientNotice.undo, updatedAt: new Date().toISOString() });
+      setRecipientNotice(null);
+    },
+    comparison,
+    applyComparison: (keys: readonly ProfileFieldKey[]) => {
+      if (!customer || !keys.length) return;
+      save(applyProfileFields(invoice, customer, keys, takeOverOptions));
+      setRecipientNotice({ lines: [`Aus dem Kundenprofil übernommen: ${comparison.filter((entry) => keys.includes(entry.key)).map((entry) => entry.label).join(", ")}.`], undo: invoice });
+    },
+    foreign,
+    resolveForeign: (keep: boolean) => {
+      save(keep ? acceptForeignValues(invoice) : dropForeignValues(invoice, takeOverOptions));
+      setRecipientNotice({ lines: [keep ? "Die Angaben gelten jetzt als Ihre Eingabe für diesen Empfänger." : "Die Angaben des vorherigen Kunden sind entfernt."], undo: invoice });
+    },
+    rememberInProfile: (key: "vatId" | "buyerReference" | "email") => {
+      if (!customer) return;
+      const value = key === "vatId" ? invoice.einvoice?.buyer?.vatId : key === "buyerReference" ? invoice.einvoice?.buyerReference : invoice.einvoice?.buyer?.email;
+      const field = key === "vatId" ? "taxId" : key;
+      upsertCustomer(adapter, { ...customer, [field]: value?.trim() || undefined, updatedAt: new Date().toISOString() });
+      // The value now matches the profile: it counts as taken over from there.
+      save(applyProfileFields(invoice, { ...customer, [field]: value?.trim() || undefined }, [], takeOverOptions));
+      setRecipientNotice({ lines: [`Im Kundenprofil von ${customer.name || "diesem Kunden"} gemerkt. Neue Rechnungen an diesen Kunden übernehmen den Wert.`] });
     },
     setReverseCharge: (enabled: boolean) => save((prev) => switchReverseCharge(prev, enabled, settings?.defaultTaxRate, products)),
     format,

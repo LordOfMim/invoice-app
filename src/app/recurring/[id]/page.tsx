@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { ListRow, ListRows } from "@/components/ui/List";
-import { Card, CardZone, EmptyState, KeyFigures, LoadingState, Page, PageHeader, RecordStamp, Section, initialsOf } from "@/components/ui/Layout";
+import { Card, CardZone, EmptyState, KeyFigures, LoadingState, Page, PageHeader, RecordStamp, Section, TextLink, initialsOf } from "@/components/ui/Layout";
 import { OverflowMenu } from "@/components/ui/Menu";
 import { StatusPill } from "@/components/ui/Status";
 import { ConfirmDialog } from "@/components/ui/Dialog";
@@ -80,8 +80,15 @@ export default function RecurringEditorPage({ params }: { params: Promise<{ id: 
     if (invoice) window.location.assign(`/invoices/${invoice.id}`);
   };
 
+  // A linked customer is read from the profile at every run (`writeRecurringRun`); the copy kept here only matters
+  // once the link is removed, so it is refreshed then and the series goes on with the last known recipient.
+  const linkedCustomer = recurring.customerId ? customers.find((c) => c.id === recurring.customerId) : undefined;
   const handleSelectCustomer = (customerId: string) => {
-    const customer = customers.find((c) => c.id === customerId);
+    const customer = customers.find((c) => c.id === (customerId || recurring.customerId));
+    if (!customerId) {
+      save({ ...recurring, customerId: undefined, recipient: customer ? { salutation: customer.salutation, name: customer.name, address: customer.address, contact: customer.contact } : recurring.recipient });
+      return;
+    }
     if (!customer) return;
     save({ ...recurring, customerId, recipient: { salutation: customer.salutation, name: customer.name, address: customer.address, contact: customer.contact } });
   };
@@ -151,20 +158,36 @@ export default function RecurringEditorPage({ params }: { params: Promise<{ id: 
           {customers.length > 0 && (
             <Field label={de ? "Aus Kundenliste übernehmen" : "Fill from customer list"} className="@md:col-span-2">
               <Select value={recurring.customerId || ""} onChange={(e) => handleSelectCustomer(e.target.value)}>
-                <option value="">{t(language, "actions.selectCustomer")} …</option>
+                <option value="">{linkedCustomer ? (de ? "Ohne Kundenprofil, Empfänger hier eingeben" : "Without customer profile, enter here") : `${t(language, "actions.selectCustomer")} …`}</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Select>
             </Field>
           )}
-          <Field label={t(language, "common.name")} className="@md:col-span-2">
-            <Input value={recurring.recipient.name} onChange={(e) => save({ ...recurring, recipient: { ...recurring.recipient, name: e.target.value } })} />
-          </Field>
-          <Field label={t(language, "customers.address")}>
-            <Textarea rows={3} value={recurring.recipient.address} onChange={(e) => save({ ...recurring, recipient: { ...recurring.recipient, address: e.target.value } })} />
-          </Field>
-          <Field label={t(language, "customers.contact")}>
-            <Textarea rows={3} value={recurring.recipient.contact} onChange={(e) => save({ ...recurring, recipient: { ...recurring.recipient, contact: e.target.value } })} />
-          </Field>
+          {linkedCustomer ? (
+            <div className="flex min-w-0 flex-col gap-2 @md:col-span-2">
+              <div className="flex min-w-0 flex-col gap-0.5 font-sans text-lg text-ink-body">
+                <p className="font-medium text-ink">{linkedCustomer.name || t(language, "common.unnamed")}</p>
+                {linkedCustomer.address.trim() && <p className="whitespace-pre-line">{linkedCustomer.address.trim()}</p>}
+                {linkedCustomer.contact.trim() && <p className="whitespace-pre-line">{linkedCustomer.contact.trim()}</p>}
+              </div>
+              <p className="font-sans text-base tracking-snug text-ink-muted">
+                {de ? "Jede Rechnung dieser Serie übernimmt den Empfänger beim Erstellen aus dem Kundenprofil, auch Leitweg-ID, USt-IdNr., Ausgabe und Zahlungsziel. " : "Every invoice of this series takes the recipient from the customer profile when it is created. "}
+                <TextLink href={`/customers/${linkedCustomer.id}`}>{de ? "Im Kundenprofil ändern" : "Change in customer profile"}</TextLink>
+              </p>
+            </div>
+          ) : (
+            <>
+              <Field label={t(language, "common.name")} className="@md:col-span-2">
+                <Input value={recurring.recipient.name} onChange={(e) => save({ ...recurring, recipient: { ...recurring.recipient, name: e.target.value } })} />
+              </Field>
+              <Field label={t(language, "customers.address")}>
+                <Textarea rows={3} value={recurring.recipient.address} onChange={(e) => save({ ...recurring, recipient: { ...recurring.recipient, address: e.target.value } })} />
+              </Field>
+              <Field label={t(language, "customers.contact")}>
+                <Textarea rows={3} value={recurring.recipient.contact} onChange={(e) => save({ ...recurring, recipient: { ...recurring.recipient, contact: e.target.value } })} />
+              </Field>
+            </>
+          )}
         </FormSection>
 
         <FormSection title={de ? "Positionen" : "Line items"} description={de ? "Mengen und Preise mit Komma eingeben, z. B. 12,50." : "Enter quantities and prices with a comma or dot."} columns={1}>

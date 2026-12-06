@@ -6,7 +6,7 @@ import type { EInvoiceParty, Invoice, PartyDetails } from "../domain";
  * tab always wins; the derived one only fills a gap and follows later changes of the address or contact.
  */
 
-type AddressParts = Pick<EInvoiceParty, "street" | "postalCode" | "city" | "countryCode">;
+type AddressParts = Pick<EInvoiceParty, "street" | "postalCode" | "city" | "countryCode" | "addressLine2" | "addressLine3">;
 
 const COUNTRY_NAMES: Record<string, string> = {
   deutschland: "DE", germany: "DE", österreich: "AT", oesterreich: "AT", austria: "AT", schweiz: "CH", switzerland: "CH",
@@ -16,11 +16,17 @@ const COUNTRY_NAMES: Record<string, string> = {
 // Country prefixes as people write them in front of a postal code, e.g. "D-10115" or "A-1010".
 const PREFIX_COUNTRY: Record<string, string> = { D: "DE", DE: "DE", A: "AT", AT: "AT", CH: "CH", NL: "NL", B: "BE", BE: "BE", L: "LU", LU: "LU", F: "FR", FR: "FR", DK: "DK", PL: "PL", CZ: "CZ", I: "IT", IT: "IT" };
 
+/** A line that ends in a house number („Genossenschaftsring 1–5“, „Am Mühlbach 3a“, „Hauptstr. 12 / 14“). */
+const HOUSE_NUMBER_AT_END = /\p{L}.*\s\d+\s*[a-z]?(?:\s*[-–/]\s*\d+\s*[a-z]?)?$/iu;
+
 /**
- * Street, postal code, city and country from a free-text address such as "Hauptstraße 5\n10115 Berlin". The postal
- * code line is the last line that starts with 4 or 5 digits (optionally "D-" or "DE "); the street is the line above
- * it. A trailing country line ("Österreich") sets the country; otherwise a 5-digit code means Germany. Returns only
- * what it recognises with confidence.
+ * Street, further address lines, postal code, city and country from a free-text address such as
+ * "Hauptstraße 5\n10115 Berlin". The postal code line is the last line that starts with 4 or 5 digits (optionally
+ * "D-" or "DE "). Of the lines above it, the first one that ends in a house number is the street (BT-50), otherwise
+ * the first line; the other lines follow in their order as address lines 2 and 3 (BT-51, BT-163), so nothing written
+ * in the address is lost („Haus C, 3. Obergeschoss“). A trailing country line („Österreich“) or a prefix sets the
+ * country; otherwise a 5-digit code means Germany, which the mask shows („In der E-Rechnung: …, DE“) and a country
+ * stated in the customer profile replaces. Returns only what it recognises with confidence.
  */
 export function splitPostalAddress(text: string | undefined): AddressParts {
   const lines = (text ?? "").split(/\r?\n|,(?=\s*(?:[A-Z]{1,2}[-\s])?\d{4,5}\s)/).map((line) => line.trim()).filter(Boolean);
@@ -32,10 +38,25 @@ export function splitPostalAddress(text: string | undefined): AddressParts {
     if (!match) continue;
     const [, prefix, postalCode, city] = match;
     const countryCode = country ?? (prefix ? PREFIX_COUNTRY[prefix] : undefined) ?? (postalCode.length === 5 ? "DE" : undefined);
-    const street = index > 0 ? lines[index - 1] : undefined;
-    return { ...(street ? { street } : {}), postalCode, city: city.trim(), ...(countryCode ? { countryCode } : {}) };
+    const above = lines.slice(0, index);
+    const streetIndex = Math.max(0, above.findIndex((line) => HOUSE_NUMBER_AT_END.test(line)));
+    const street = above[streetIndex];
+    const others = above.filter((_, position) => position !== streetIndex);
+    const addressLine2 = others[0];
+    const addressLine3 = others.length > 1 ? others.slice(1).join(", ") : undefined;
+    return {
+      ...(street ? { street } : {}),
+      ...(addressLine2 ? { addressLine2 } : {}),
+      ...(addressLine3 ? { addressLine3 } : {}),
+      postalCode, city: city.trim(), ...(countryCode ? { countryCode } : {}),
+    };
   }
   return country ? { countryCode: country } : {};
+}
+
+/** The structured address in one line, as the mask and the customer profile show it („In der E-Rechnung: …“). */
+export function postalAddressLine(parts: AddressParts): string {
+  return [parts.street, parts.addressLine2, parts.addressLine3, [parts.postalCode, parts.city].filter(Boolean).join(" "), parts.countryCode].filter(Boolean).join(", ");
 }
 
 export function firstEmail(text: string | undefined): string | undefined {
@@ -119,6 +140,8 @@ export function effectiveParty(invoice: Pick<Invoice, "sender" | "recipient" | "
     const phone = firstPhone(details.contact);
     if (phone) suggestions.contactPhone = phone;
   }
+  // Further address lines belong to the street they were read with: a street entered of its own gets none of them.
+  if (filled(explicit.street)) { delete suggestions.addressLine2; delete suggestions.addressLine3; }
   const party: EInvoiceParty = { ...explicit };
   const derived = new Set<keyof EInvoiceParty>();
   for (const [key, value] of Object.entries(suggestions) as [keyof EInvoiceParty, string | undefined][]) {

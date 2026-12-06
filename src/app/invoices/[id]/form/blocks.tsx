@@ -2,15 +2,18 @@
 
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
+import { Choice, Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { StatusPill } from "@/components/ui/Status";
+import { StatusNote } from "@/components/ui/Layout";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/platform/dialog";
 import { Textarea } from "@/components/ui/Textarea";
 import { cn } from "@/components/platform/lib/cn";
 import type { EInvoiceDetails, EInvoiceParty } from "@/lib/domain";
 import { updateSettings } from "@/lib/storage/store";
-import { buyerEmailSource, derivedPaymentTerms, effectiveParty, paymentTermsConflict, suggestedExemptionReason, unitCodeFor, withContact } from "@/lib/einvoice";
+import { buyerEmailSource, derivedPaymentTerms, effectiveParty, paymentTermsConflict, postalAddressLine, suggestedExemptionReason, unitCodeFor, withContact } from "@/lib/einvoice";
+import { displayValue, profileVatId, type ComparisonEntry, type ProfileFieldKey } from "@/lib/recipient";
 import { AREA_LABEL, OUTPUT_LABEL, type OpenItem, type OutputChoice } from "@/lib/einvoice/readiness";
 import { DocumentDetails } from "../DocumentDetails";
 import { LineItemsEditor } from "../LineItems";
@@ -45,14 +48,22 @@ function useEInvoiceChange() {
 
 /** Who receives the invoice: the customer is taken over from the list; the e-invoice reads address and e-mail from here. */
 export function RecipientArea({ headingLevel = 2, title }: { headingLevel?: 2 | 3; title?: string }) {
-  const { invoice, customers, customer, selectCustomer, save, errorAt, format, kind } = useInvoiceForm();
+  const { invoice, customers, customer, selectCustomer, unlinkCustomer, save, errorAt, format, kind, recipientNotice, dismissRecipientNotice, undoRecipientChange, comparison, foreign, resolveForeign, rememberInProfile } = useInvoiceForm();
   const [ownEmail, setOwnEmail] = useState(false);
+  const [unlinkOpen, setUnlinkOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
   const { set, setParty } = useEInvoiceChange();
   const buyer = effectiveParty(invoice, "buyer");
   const explicitBuyer = invoice.einvoice?.buyer ?? {};
   const taxCategory = invoice.einvoice?.taxCategory;
+  const taken = invoice.customerId && invoice.recipientSource?.customerId === invoice.customerId ? invoice.recipientSource.values : undefined;
+  /** The value came from the linked profile and was not edited since. */
+  const asTaken = (key: string, value: string | undefined) => !!value?.trim() && taken?.[key] !== undefined && taken[key].trim() === value.trim();
   const showReference = kind === "invoice" && (format === "xrechnung" || !!invoice.einvoice?.buyerReference?.trim() || !!customer?.buyerReference?.trim() || !!errorAt("einvoice.buyerReference"));
   const showBuyerVat = kind === "invoice" && (invoice.reverseCharge === true || taxCategory === "AE" || taxCategory === "K" || !!explicitBuyer.vatId?.trim() || !!errorAt("einvoice.buyer.vatId"));
+  const orderReference = invoice.einvoice?.orderReference ?? "";
+  const showOrder = kind === "invoice" && (orderOpen || !!orderReference.trim());
   // The e-mail the e-invoice goes to is mostly known already (contact lines or customer profile, also when an older
   // invoice keeps a copy of it): then it is one line with a way to change it, not a second field with the same address.
   const emailSource = buyerEmailSource(invoice, customer?.email);
@@ -60,18 +71,58 @@ export function RecipientArea({ headingLevel = 2, title }: { headingLevel?: 2 | 
   const emailRelevant = kind === "invoice" && (format === "xrechnung" || !!explicitBuyer.email?.trim() || !!errorAt("einvoice.buyer.email"));
   const showEmail = emailRelevant && (ownEmail || !!errorAt("einvoice.buyer.email") || emailSource.source === "none" || emailSource.source === "own");
   const emailLine = emailRelevant && !showEmail && !!knownEmail;
-  const read = [buyer.party.street, [buyer.party.postalCode, buyer.party.city].filter(Boolean).join(" "), buyer.party.countryCode].filter(Boolean).join(", ");
+  const read = postalAddressLine(buyer.party);
   const Heading = headingLevel === 2 ? "h2" : "h3";
+  // „Im Kundenprofil merken“: a value typed here that the linked profile does not have yet (or has differently).
+  const rememberable = (key: "vatId" | "buyerReference" | "email", value: string | undefined, profile: string | undefined) =>
+    !!customer && !!value?.trim() && value.trim() !== (profile ?? "").trim() && !asTaken(key, value);
+  const remember = (key: "vatId" | "buyerReference" | "email") => (
+    <button type="button" className={LINK} onClick={() => rememberInProfile(key)}>Im Kundenprofil merken</button>
+  );
+  const pickerHint = customer
+    ? `Änderungen hier gelten nur für ${kind === "quote" ? "dieses Angebot" : "diese Rechnung"}; das Kundenprofil bleibt unverändert.`
+    : "Übernimmt Anschrift, Kontakt und die Rechnungsangaben des Kundenprofils.";
   return (
     <div className="@container flex min-w-0 flex-col gap-4">
       <Heading id="area-recipient-title" tabIndex={-1} className="font-sans text-title font-semibold tracking-title text-ink outline-none">{title ?? (invoice.texts.recipientHeading || "Empfänger")}</Heading>
       {customers.length > 0 && (
-        <Field label="Aus der Kundenliste" id={fieldId("customer")} hint={customer ? "Anschrift, E-Mail, USt-IdNr. und Leitweg-ID kommen aus dem Kundenprofil." : "Übernimmt Anschrift und E-Rechnungsangaben aus der Kundenliste."}>
-          <Select value={invoice.customerId || ""} onChange={(event) => selectCustomer(event.target.value)}>
-            <option value="">{invoice.recipient.name.trim() ? "Nicht aus der Kundenliste" : "Kunde wählen …"}</option>
+        <Field label="Aus der Kundenliste" id={fieldId("customer")} hint={pickerHint}>
+          <Select value={invoice.customerId || ""} onChange={(event) => { if (event.target.value) selectCustomer(event.target.value); else if (invoice.customerId) setUnlinkOpen(true); }}>
+            <option value="">{invoice.customerId ? "Verknüpfung lösen …" : invoice.recipient.name.trim() ? "Nicht aus der Kundenliste" : "Kunde wählen …"}</option>
             {customers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
           </Select>
         </Field>
+      )}
+      {recipientNotice && (
+        <StatusNote
+          role="status"
+          action={<>
+            {recipientNotice.undo && <Button size="sm" onClick={undoRecipientChange}>Rückgängig</Button>}
+            <Button size="sm" variant="ghost" onClick={dismissRecipientNotice}>Ausblenden</Button>
+          </>}
+        >
+          {recipientNotice.lines.map((line) => <p key={line}>{line}</p>)}
+        </StatusNote>
+      )}
+      {foreign && (
+        <StatusNote
+          tone="attention"
+          title={`Noch Angaben von ${foreign.from}`}
+          action={<>
+            <Button size="sm" onClick={() => resolveForeign(false)}>Entfernen</Button>
+            <Button size="sm" variant="ghost" onClick={() => resolveForeign(true)}>Für {invoice.recipient.name.trim() || "diesen Empfänger"} behalten</Button>
+          </>}
+        >
+          <p>{foreign.values.map((entry) => `${entry.label} ${entry.value}`).join(" · ")}</p>
+        </StatusNote>
+      )}
+      {customer && comparison.length > 0 && (
+        <StatusNote action={<Button size="sm" onClick={() => setCompareOpen(true)}>Abgleichen …</Button>}>
+          <p>{comparisonSummary(comparison)}</p>
+        </StatusNote>
+      )}
+      {customer?.notes?.trim() && (
+        <p className={cn(QUIET, "whitespace-pre-line")}><span className="font-medium text-ink-secondary">Notiz im Kundenprofil:</span> {customer.notes.trim()}</p>
       )}
       <div className="grid gap-x-5 gap-y-4 @md:grid-cols-2">
         <Field label="Name" id={fieldId("recipient.name")} error={errorAt("recipient.name")} className="@md:col-span-2">
@@ -90,26 +141,131 @@ export function RecipientArea({ headingLevel = 2, title }: { headingLevel?: 2 | 
           </p>
         )}
         {showEmail && (
-          <Field label="E-Mail für die E-Rechnung" id={fieldId("einvoice.buyer.email")} error={errorAt("einvoice.buyer.email")} hint={emailSource.source === "profile" ? "Aus dem Kundenprofil." : emailSource.source === "lines" ? "Aus den Kontaktzeilen." : undefined}>
+          <Field
+            label="E-Mail für die E-Rechnung" id={fieldId("einvoice.buyer.email")} error={errorAt("einvoice.buyer.email")}
+            hint={rememberable("email", explicitBuyer.email, customer?.email) ? remember("email") : asTaken("email", explicitBuyer.email) || emailSource.source === "profile" ? "Aus dem Kundenprofil." : emailSource.source === "lines" ? "Aus den Kontaktzeilen." : undefined}
+          >
             <Input type="email" value={explicitBuyer.email ?? ""} placeholder={buyer.derived.has("email") ? buyer.party.email : undefined} onChange={(event) => setParty("buyer", "email", event.target.value)} />
           </Field>
         )}
         {showReference && (
-          <Field label="Leitweg-ID / Käuferreferenz" id={fieldId("einvoice.buyerReference")} error={errorAt("einvoice.buyerReference")} hint={fromProfile(invoice.einvoice?.buyerReference, customer?.buyerReference) ? "Aus dem Kundenprofil." : "Genau so übernehmen, wie der Empfänger sie mitgeteilt hat."}>
+          <Field
+            label="Leitweg-ID / Käuferreferenz" id={fieldId("einvoice.buyerReference")} error={errorAt("einvoice.buyerReference")}
+            hint={asTaken("buyerReference", invoice.einvoice?.buyerReference) ? "Aus dem Kundenprofil." : rememberable("buyerReference", invoice.einvoice?.buyerReference, customer?.buyerReference) ? <>Genau so, wie der Empfänger sie mitgeteilt hat. {remember("buyerReference")}</> : "Genau so übernehmen, wie der Empfänger sie mitgeteilt hat."}
+          >
             <Input value={invoice.einvoice?.buyerReference ?? ""} onChange={(event) => set("buyerReference", event.target.value)} />
           </Field>
         )}
         {showBuyerVat && (
-          <Field label="USt-IdNr. des Empfängers" id={fieldId("einvoice.buyer.vatId")} error={errorAt("einvoice.buyer.vatId")} hint={invoice.reverseCharge ? "Bei § 13b UStG steht sie auf der Rechnung." : undefined}>
+          <Field
+            label="USt-IdNr. des Empfängers" id={fieldId("einvoice.buyer.vatId")} error={errorAt("einvoice.buyer.vatId")}
+            hint={<>
+              {asTaken("vatId", explicitBuyer.vatId) ? "Aus dem Kundenprofil. " : ""}
+              {invoice.reverseCharge ? "Für § 13b nötig; steht in der E-Rechnung und auf ihrer PDF-Seite, nicht auf der normalen PDF." : ""}
+              {rememberable("vatId", explicitBuyer.vatId, customer ? profileVatId(customer) : undefined) && <> {remember("vatId")}</>}
+            </>}
+          >
             <Input value={explicitBuyer.vatId ?? ""} onChange={(event) => setParty("buyer", "vatId", event.target.value)} />
           </Field>
         )}
-        <Field label="Anrede (optional)" className="@md:col-span-2">
+        {showOrder && (
+          <Field label="Bestellnummer des Empfängers" id={fieldId("einvoice.orderReference")} hint="Gilt nur für diese Rechnung. Steht in der E-Rechnung (BT-13).">
+            <Input value={orderReference} maxLength={200} onChange={(event) => set("orderReference", event.target.value)} />
+          </Field>
+        )}
+        <Field label="Anrede (optional)" className="@md:col-span-2" hint={asTaken("salutation", invoice.recipient.salutation) ? "Aus dem Kundenprofil." : undefined}>
           <Input value={invoice.recipient.salutation || ""} placeholder="z. B. Sehr geehrte Damen und Herren" onChange={(event) => save({ ...invoice, recipient: { ...invoice.recipient, salutation: event.target.value } })} />
         </Field>
+        {kind === "invoice" && !showOrder && (
+          <p className={cn(QUIET, "@md:col-span-2")}>
+            <button type="button" className={LINK} onClick={() => { setOrderOpen(true); requestAnimationFrame(() => document.getElementById(fieldId("einvoice.orderReference"))?.focus()); }}>Bestellnummer des Empfängers angeben</button>
+          </p>
+        )}
       </div>
       <DeviatingParty side="buyer" />
+      <UnlinkDialog
+        open={unlinkOpen}
+        name={customer?.name || invoice.recipient.name}
+        quote={kind === "quote"}
+        onClose={() => setUnlinkOpen(false)}
+        onChoose={(mode) => { setUnlinkOpen(false); unlinkCustomer(mode); if (mode === "clear") requestAnimationFrame(() => document.getElementById(fieldId("recipient.name"))?.focus()); }}
+      />
+      {customer && compareOpen && (
+        <ComparisonDialog open entries={comparison} name={customer.name} onClose={() => setCompareOpen(false)} />
+      )}
     </div>
+  );
+}
+
+function comparisonSummary(entries: readonly ComparisonEntry[]): string {
+  const fill = entries.filter((entry) => entry.kind === "fill").length;
+  const differs = entries.length - fill;
+  if (!differs) return `Das Kundenprofil hat ${fill === 1 ? "eine Angabe" : `${fill} Angaben`} mehr: ${entries.map((entry) => entry.label).join(", ")}.`;
+  return `Das Kundenprofil weicht ab: ${entries.map((entry) => entry.label).join(", ")}.`;
+}
+
+/** „Verknüpfung lösen …“: keep the recipient as a copy, or clear it for another recipient. Nothing happens silently. */
+function UnlinkDialog({ open, name, quote, onClose, onChoose }: { open: boolean; name: string; quote: boolean; onClose: () => void; onChoose: (mode: "keep" | "clear") => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent closeLabel="Schließen" onCloseAutoFocus={(event) => { event.preventDefault(); document.getElementById(fieldId("customer"))?.focus({ preventScroll: true }); }}>
+        <DialogHeader className="pr-14">
+          <DialogTitle>Verknüpfung mit {name || "dem Kunden"} lösen?</DialogTitle>
+          <DialogDescription className="text-xl">
+            {quote ? "Das Angebot" : "Die Rechnung"} hängt dann nicht mehr am Kundenprofil. Wählen Sie, was mit den Angaben des Empfängers geschieht.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-3 pb-2 font-sans text-lg text-ink-body">
+          <p><span className="font-medium text-ink">Angaben behalten:</span> Anschrift, Kontakt, USt-IdNr., Leitweg-ID und § 13b bleiben als Kopie für {name || "diesen Empfänger"}.</p>
+          <p><span className="font-medium text-ink">Anderen Empfänger eingeben:</span> Der Empfänger wird geleert; nichts von {name || "diesem Kunden"} bleibt stehen.</p>
+        </DialogBody>
+        <DialogFooter className="flex-row flex-wrap justify-end pt-4 max-sm:[&>button]:flex-1">
+          <Button onClick={onClose} variant="ghost">Abbrechen</Button>
+          <Button onClick={() => onChoose("keep")}>Angaben behalten</Button>
+          <Button onClick={() => onChoose("clear")} variant="primary">Anderen Empfänger eingeben</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const KIND_LABEL: Record<ComparisonEntry["kind"], string> = { fill: "fehlt hier", update: "im Profil geändert", conflict: "hier anders" };
+
+/** Field by field: what the profile says today against this document. Missing and unchanged values are pre-selected; values edited here are not. */
+function ComparisonDialog({ open, entries, name, onClose }: { open: boolean; entries: readonly ComparisonEntry[]; name: string; onClose: () => void }) {
+  const { applyComparison } = useInvoiceForm();
+  // Mounted per opening (see RecipientArea): the selection starts from the entries at that moment.
+  const [chosen, setChosen] = useState<Set<ProfileFieldKey>>(() => new Set(entries.filter((entry) => entry.kind !== "conflict").map((entry) => entry.key)));
+  const toggle = (key: ProfileFieldKey) => setChosen((prev) => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent closeLabel="Schließen">
+        <DialogHeader className="pr-14">
+          <DialogTitle>Mit dem Kundenprofil abgleichen</DialogTitle>
+          <DialogDescription className="text-xl">Ausgewählte Angaben kommen aus dem aktuellen Profil von {name || "diesem Kunden"}. Hier Geändertes ist nicht vorausgewählt.</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col pb-2">
+          {entries.map((entry) => (
+            <Choice
+              key={entry.key}
+              checked={chosen.has(entry.key)}
+              onChange={() => toggle(entry.key)}
+              label={<span><span className="font-medium">{entry.label}</span> <span className="text-ink-muted">· {KIND_LABEL[entry.kind]}</span></span>}
+              hint={<>
+                <span className="block">Profil: {displayValue(entry.key, entry.profileValue) || "leer"}</span>
+                <span className="block">Hier: {displayValue(entry.key, entry.documentValue) || "leer"}</span>
+              </>}
+            />
+          ))}
+        </DialogBody>
+        <DialogFooter className="flex-row flex-wrap justify-end pt-4 max-sm:[&>button]:flex-1">
+          <Button onClick={onClose} variant="ghost">Abbrechen</Button>
+          <Button variant="primary" disabled={!chosen.size} onClick={() => { applyComparison([...chosen]); onClose(); }}>
+            {chosen.size === 1 ? "1 Angabe übernehmen" : `${chosen.size} Angaben übernehmen`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -414,7 +570,7 @@ export function ReadinessWord({ className }: { className?: string }) {
  * The status says what was checked here; the file itself is checked by the pinned validator before it is saved.
  */
 export function FinishArea({ primary, secondary, headingLevel = 2 }: { primary: ReactNode; secondary?: ReactNode; headingLevel?: 2 | 3 }) {
-  const { readiness, format, suggested, setFormat, jumpTo, kind } = useInvoiceForm();
+  const { readiness, format, suggested, setFormat, jumpTo, kind, customer } = useInvoiceForm();
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
     <section id="fertigstellen" aria-labelledby="area-finish-title" className={cn("@container flex min-w-0 flex-col gap-4", JUMP_MARGIN)}>
@@ -426,7 +582,7 @@ export function FinishArea({ primary, secondary, headingLevel = 2 }: { primary: 
             <label key={choice} className="flex min-h-10 cursor-pointer items-start gap-2.5 py-1.5 font-sans text-lg tracking-snug text-ink">
               <input type="radio" name="output-format" value={choice} checked={format === choice} onChange={() => setFormat(choice)} className="mt-1 size-4 shrink-0 cursor-pointer accent-ink" />
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium">{OUTPUT_LABEL[choice]}{choice === suggested && <span className="font-normal text-ink-muted"> – passend zu diesem Empfänger</span>}</span>
+                <span className="font-medium">{OUTPUT_LABEL[choice]}{choice === suggested && <span className="font-normal text-ink-muted"> – {customer?.preferredOutput === choice ? "wie im Kundenprofil gewünscht" : "passend zu diesem Empfänger"}</span>}</span>
                 <span className={QUIET}>{OUTPUT_HINT[choice]}</span>
               </span>
             </label>

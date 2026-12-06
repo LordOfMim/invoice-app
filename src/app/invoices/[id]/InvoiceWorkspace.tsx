@@ -658,7 +658,7 @@ function Workspace({ state, view, setView, extrasOpen, setExtrasOpen }: {
           {!isQuote && (
             <p className="font-sans text-lg tracking-snug text-ink-body">
               Ausgabe: <span className="font-medium text-ink">{OUTPUT_LABEL[format]}</span>
-              {format === suggested && <span className="text-ink-muted"> – passend zu diesem Empfänger</span>}{" · "}
+              {format === suggested && <span className="text-ink-muted"> – {customer?.preferredOutput === format ? "wie im Kundenprofil gewünscht" : "passend zu diesem Empfänger"}</span>}{" · "}
               <button type="button" className={LINK} onClick={toOutputChoice}>ändern</button>
             </p>
           )}

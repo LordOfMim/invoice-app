@@ -37,7 +37,7 @@ const validLayout = recordGuard({
 });
 const validEInvoiceParty = recordGuard(Object.fromEntries([
   "street", "postalCode", "city", "countryCode", "email", "electronicAddress", "electronicAddressScheme",
-  "vatId", "taxId", "contactName", "contactPhone",
+  "vatId", "taxId", "contactName", "contactPhone", "addressLine2", "addressLine3",
 ].map((key) => [key, stringValue])));
 const validEInvoice = recordGuard({
   seller: validEInvoiceParty, buyer: validEInvoiceParty, buyerReference: stringValue,
@@ -45,7 +45,12 @@ const validEInvoice = recordGuard({
   paymentTerms: stringValue, serviceDate: stringValue, taxExemptionReason: stringValue,
   taxCategory: choices("S", "Z", "E", "AE", "K", "G", "O"),
   unitCodes: (codes) => isRecord(codes) && Object.values(codes).every(stringValue),
-  output: choices("zugferd", "xrechnung", "pdf"),
+  output: choices("zugferd", "xrechnung", "pdf"), orderReference: stringValue,
+});
+// What a document took over from a customer profile (1.5.1+); field values are strings.
+const validRecipientSource = recordGuard({
+  customerId: stringValue, customerName: stringValue, takenAt: stringValue,
+  values: (values) => isRecord(values) && Object.values(values).every(stringValue),
 });
 function validRecords(value, guard) {
   if (!Array.isArray(value))
@@ -84,6 +89,7 @@ const documentFields = {
   ...identityFields, sender: validParty, recipient: validParty,
   lineItems: (value) => validRecords(value, validLineItem),
   currency: stringValue, footerText: stringValue, texts: validTexts, layout: validLayout, customerId: stringValue,
+  recipientSource: validRecipientSource,
 };
 const validInvoice = recordGuard({
   ...documentFields, invoiceNumber: stringValue, invoiceDate: stringValue, dueDate: stringValue,
@@ -107,6 +113,7 @@ const validSettings = recordGuard({
   dashboardPeriod: choices("month", "quarter", "year"),
   backgroundChoice: choices("auto", "off", "threads", "light-rays", "shape-grid", "beams"),
   uiScale: choices("normal", "large", "xlarge"), defaultPaymentTermDays: numberValue,
+  appearance: choices("standard", "calm"),
 });
 const collectionGuards = {
   invoices: validInvoice,
@@ -115,7 +122,10 @@ const collectionGuards = {
     ...identityFields, date: stringValue, senderAddress: stringValue, recipientName: stringValue, recipientAddress: stringValue,
     kommission: stringValue, bodyText: stringValue, signatureName: stringValue, invoiceId: stringValue, customerId: stringValue,
   }),
-  customers: recordGuard({ ...identityFields, ...partyFields, email: stringValue, phone: stringValue, taxId: stringValue, buyerReference: stringValue, notes: stringValue, reverseCharge: booleanValue }),
+  customers: recordGuard({
+    ...identityFields, ...partyFields, email: stringValue, phone: stringValue, taxId: stringValue, buyerReference: stringValue, notes: stringValue, reverseCharge: booleanValue,
+    countryCode: stringValue, preferredOutput: choices("zugferd", "xrechnung", "pdf"), einvoiceAddress: stringValue, einvoiceAddressScheme: stringValue, paymentTermDays: numberValue,
+  }),
   products: recordGuard({ ...identityFields, name: stringValue, description: stringValue, unit: stringValue, unitPrice: numberValue, taxRate: numberValue, category: stringValue }),
   tags: recordGuard({ ...identityFields, name: stringValue, color: stringValue }),
   creditNotes: recordGuard({

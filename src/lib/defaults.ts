@@ -233,6 +233,8 @@ export function duplicateInvoice(invoice: Invoice): Invoice {
   if (einvoice?.unitCodes) einvoice.unitCodes = remapLineIdKeys(invoice.einvoice?.unitCodes, invoice.lineItems, lineItems);
   // The date of supply belongs to the original; the copy is for new work.
   if (einvoice?.serviceDate) einvoice.serviceDate = undefined;
+  // So does the recipient's purchase order number (BT-13): a new purchase has its own.
+  if (einvoice?.orderReference) einvoice.orderReference = undefined;
   return {
     ...invoice,
     id: newId(),

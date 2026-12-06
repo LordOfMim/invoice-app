@@ -24,6 +24,7 @@ import { usePersistedData } from "@/lib/storage/useStore";
 import { deleteCustomer, upsertCustomer } from "@/lib/storage/store";
 import type { Customer } from "@/lib/domain";
 import { createDocumentForCustomer } from "../documentForCustomer";
+import { InvoiceReceipt } from "./InvoiceReceipt";
 import { sumByCurrency } from "../customerMoney";
 import { breakableEmail } from "../breakableEmail";
 
@@ -283,17 +284,6 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
           <Field label={t(language, "customers.taxId")}>
             <Input value={customer.taxId || ""} onChange={(e) => save({ ...customer, taxId: e.target.value })} placeholder="DE123456789" />
           </Field>
-          <Field label="Leitweg-ID (nur für Behörden)" hint="Für die XRechnung an öffentliche Auftraggeber. Wird in jede neue Rechnung an diesen Kunden übernommen.">
-            <Input value={customer.buyerReference || ""} onChange={(e) => save({ ...customer, buyerReference: e.target.value || undefined })} placeholder="z. B. 991-01234-56" />
-          </Field>
-          <div className="@md:col-span-2">
-            <Choice
-              label="Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)"
-              hint="Für Bauunternehmen, denen Sie Bauleistungen ohne Umsatzsteuer berechnen. Rechnungen und Angebote an diesen Kunden starten ohne Umsatzsteuer und mit dem Pflichthinweis."
-              checked={customer.reverseCharge === true}
-              onChange={(e) => save({ ...customer, reverseCharge: e.target.checked || undefined })}
-            />
-          </div>
         </FormSection>
 
         <FormSection title={t(language, "customers.addressContact")}>
@@ -304,6 +294,8 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
             <Textarea rows={3} value={customer.contact} onChange={(e) => save({ ...customer, contact: e.target.value })} placeholder={de ? "Ansprechpartner, Abteilung usw." : "Contact person, department, etc."} />
           </Field>
         </FormSection>
+
+        <InvoiceReceipt customer={customer} save={save} defaultTermDays={data.settings.defaultPaymentTermDays} />
 
         <FormSection title={t(language, "customers.notes")} description={de ? "Nur für Sie. Erscheint nicht auf Rechnungen." : "Only for you. Not printed on invoices."} columns={1}>
           <Field label={t(language, "customers.notes")} hideLabel>
