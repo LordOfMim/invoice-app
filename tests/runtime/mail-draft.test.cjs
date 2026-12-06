@@ -2,7 +2,7 @@
 // „Im Mailprogramm öffnen“ (electron/mail-draft.cjs): the draft carries every file byte for byte, is marked unsent,
 // survives hostile text and file names, and is never opened when a file could not be written completely. The .eml is
 // read back with mailparser (the parser of the built-in mailbox), independent of the module's own reader.
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -25,7 +25,9 @@ const message = {
   subject: 'Rechnung 2026-041 – Müller & Söhne',
   text: 'Sehr geehrte Damen und Herren,\n\nanbei die Rechnung.\n--helferlein-fake\n.\nMit freundlichen Grüßen',
 };
-const tempRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'helferlein-draft-test-'));
+const roots = [];
+const tempRoot = () => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'helferlein-draft-test-')); roots.push(root); return root; };
+after(() => { for (const root of roots) fs.rmSync(root, { recursive: true, force: true }); });
 
 test('the .eml is an unsent draft whose every part decodes to the original bytes (mailparser)', async () => {
   const eml = buildDraftEml({ ...message, attachments: files });
