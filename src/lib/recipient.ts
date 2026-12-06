@@ -370,17 +370,23 @@ export function clearRecipient(document: Invoice, options: TakeOverOptions = {})
   return { document: next, notices };
 }
 
+/** Key in `recipientSource.values` (strings by contract) for a name the user confirmed for the linked customer. */
+const CONFIRMED_NAME = "confirmedName";
+
 export type ForeignValue = { key: ProfileFieldKey | "reverseCharge"; label: string; value: string };
 
 /**
  * After „Angaben behalten“ and a new name: the values still standing from the previous customer's profile, which do
  * not belong to the new recipient unless the user says so (VAT ID, Leitweg-ID, e-invoice address, salutation, § 13b).
+ * The same holds while the customer is still linked and another name is typed over the one taken from its profile
+ * (without „Verknüpfung lösen“): the document then names someone else with that profile's values.
  */
 export function foreignValues(document: Invoice): { from: string; values: ForeignValue[] } | null {
   const source = document.recipientSource;
-  if (document.customerId || !source) return null;
+  if (!source || (document.customerId && source.customerId !== document.customerId)) return null;
   const takenName = source.values.name ?? source.customerName;
   if (sameName(document.recipient.name, takenName) || !trimmed(document.recipient.name)) return null;
+  if (document.customerId && sameName(document.recipient.name, source.values[CONFIRMED_NAME])) return null;
   const values: ForeignValue[] = [];
   for (const key of ["salutation", "email", "electronicAddress", "vatId", "buyerReference", "countryCode"] as const) {
     const field = FIELD_BY_KEY.get(key)!;
@@ -392,7 +398,10 @@ export function foreignValues(document: Invoice): { from: string; values: Foreig
   return values.length ? { from: source.customerName || takenName || "dem vorherigen Kunden", values } : null;
 }
 
-/** Removes the previous customer's values named by `foreignValues` (and its § 13b decision). */
+/**
+ * Removes the previous customer's values named by `foreignValues` (and its § 13b decision). A document still linked
+ * to that customer is unlinked as well: it names another recipient now.
+ */
 export function dropForeignValues(document: Invoice, options: TakeOverOptions = {}): Invoice {
   const found = foreignValues(document);
   if (!found) return document;
@@ -401,11 +410,17 @@ export function dropForeignValues(document: Invoice, options: TakeOverOptions = 
     if (entry.key === "reverseCharge") next = switchReverseCharge(next, false, options.defaultTaxRate, options.products);
     else next = FIELD_BY_KEY.get(entry.key)!.write(next, "");
   }
-  return { ...next, recipientSource: undefined };
+  return { ...next, customerId: undefined, recipientSource: undefined };
 }
 
-/** Keeps the values named by `foreignValues` as the user's own decision for this recipient. */
+/**
+ * Keeps the values named by `foreignValues` as the user's own decision for this recipient. A linked document stays
+ * linked and remembers the confirmed name, so the question is not asked again; the name itself still differs from
+ * the profile and is offered in „Abgleichen“ as before.
+ */
 export function acceptForeignValues(document: Invoice): Invoice {
+  const source = document.recipientSource;
+  if (document.customerId && source) return { ...document, recipientSource: { ...source, values: { ...source.values, [CONFIRMED_NAME]: trimmed(document.recipient.name) } } };
   return { ...document, recipientSource: undefined };
 }
 

@@ -128,6 +128,46 @@ test('kept values of the previous customer under a new name block the export unt
   assert.equal(readiness.readinessFor(accepted, 'zugferd').open.some((entry) => entry.field === 'customer'), false);
 });
 
+test('another name typed over a still linked customer asks the same question; removing also unlinks (A6 without the picker)', () => {
+  const linked = take(invoice(), bezirksamt).document;
+  assert.equal(recipient.foreignValues(linked), null, 'the name taken from the profile: nothing to decide');
+  assert.equal(recipient.foreignValues({ ...linked, recipient: { ...linked.recipient, name: ' bezirksamt musterstadt ' } }), null, 'same name in other case');
+  const typed = { ...linked, recipient: { ...linked.recipient, name: 'Muster Handel GmbH', address: 'Hafenstraße 3\n20457 Hamburg', contact: 'petra.muster@muster-handel.example' } };
+  const foreign = recipient.foreignValues(typed);
+  assert.equal(foreign.from, 'Bezirksamt Musterstadt');
+  assert.deepEqual(foreign.values.map((entry) => entry.key), ['salutation', 'electronicAddress', 'vatId', 'buyerReference']);
+  for (const format of ['xrechnung', 'zugferd', 'pdf']) {
+    assert.ok(readiness.readinessFor(typed, format).open.some((entry) => entry.field === 'customer'), `${format}: blocking item`);
+  }
+
+  const dropped = recipient.dropForeignValues(typed, options);
+  assert.equal(dropped.customerId, undefined, 'unlinked: the document names someone else');
+  assert.equal(dropped.recipientSource, undefined);
+  assert.equal(dropped.einvoice.buyerReference, undefined, 'no BT-10 of the Bezirksamt');
+  assert.equal(dropped.einvoice.buyer?.electronicAddress, undefined, 'no BT-49 of the Bezirksamt');
+  assert.equal(dropped.einvoice.buyer?.vatId, undefined);
+  assert.equal(dropped.recipient.salutation, undefined);
+  assert.equal(dropped.recipient.name, 'Muster Handel GmbH', 'what was typed stays');
+  const party = effectiveParty(dropped, 'buyer').party;
+  assert.equal(party.electronicAddress, 'petra.muster@muster-handel.example');
+  assert.equal(party.electronicAddressScheme, 'EM');
+  assert.equal(readiness.readinessFor(dropped, 'zugferd').open.some((entry) => entry.field === 'customer'), false);
+
+  // A department of the same customer: kept consciously, still linked, and not asked again.
+  const department = { ...linked, recipient: { ...linked.recipient, name: 'Bezirksamt Musterstadt – Tiefbau' } };
+  const accepted = recipient.acceptForeignValues(department);
+  assert.equal(accepted.customerId, 'b');
+  assert.equal(accepted.einvoice.buyerReference, '04011000-1234512345-06');
+  assert.equal(recipient.foreignValues(accepted), null);
+  assert.equal(readiness.readinessFor(accepted, 'xrechnung').open.some((entry) => entry.field === 'customer'), false);
+  assert.ok(isValidPersistedData({ schemaVersion: 1, settings: {}, invoices: [{ ...accepted, ...stamp }] }), 'the remembered name is a string value of the existing record');
+  // The name still differs from the profile and is offered as before, not as an update back to the profile's name.
+  const name = recipient.profileComparison(accepted, bezirksamt).find((entry) => entry.key === 'name');
+  assert.equal(name?.kind, 'conflict');
+  // Another name later asks again.
+  assert.ok(recipient.foreignValues({ ...accepted, recipient: { ...accepted.recipient, name: 'Muster Handel GmbH' } }));
+});
+
 // ── The same recipient is completed, never overwritten (H-2, H-3) ────────────────────────────────────────────────
 
 test('the same customer again fills gaps only; edited values are offered as conflicts, unchanged ones as updates', () => {
@@ -313,7 +353,7 @@ test('1.4.0 and 1.4.1 open data with every new optional field, and what 1.4.1 wr
   const customer = data.customers.find((entry) => entry.buyerReference) ?? data.customers[0];
   Object.assign(customer, { countryCode: 'DE', preferredOutput: 'xrechnung', einvoiceAddress: 'e-rechnung@behoerde.example', einvoiceAddressScheme: 'EM', paymentTermDays: 30 });
   const document = data.invoices.find((entry) => entry.customerId === customer.id) ?? data.invoices[0];
-  document.recipientSource = { customerId: customer.id, customerName: customer.name, takenAt: NOW, values: { name: customer.name } };
+  document.recipientSource = { customerId: customer.id, customerName: customer.name, takenAt: NOW, values: { name: customer.name, confirmedName: `${customer.name} – Abteilung` } };
   document.einvoice = { ...document.einvoice, orderReference: 'B-2026-77', buyer: { ...document.einvoice?.buyer, addressLine2: 'Haus C, 2. OG' } };
   assert.equal(isValidPersistedData(data), true, 'this version');
   const releases = Object.entries(REFS).map(([label, ref]) => [label, oldRelease(ref)]).filter(([, release]) => release);

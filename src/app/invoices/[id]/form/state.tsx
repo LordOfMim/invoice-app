@@ -286,7 +286,8 @@ export function InvoiceFormProvider({ id, kind = "invoice", showArea, children, 
     foreign,
     resolveForeign: (keep: boolean) => {
       save(keep ? acceptForeignValues(invoice) : dropForeignValues(invoice, takeOverOptions));
-      setRecipientNotice({ lines: [keep ? "Die Angaben gelten jetzt als Ihre Eingabe für diesen Empfänger." : "Die Angaben des vorherigen Kunden sind entfernt."], undo: invoice });
+      const dropped = invoice.customerId ? "Die Angaben des Kundenprofils sind entfernt; die Rechnung hängt nicht mehr an diesem Kunden." : "Die Angaben des vorherigen Kunden sind entfernt.";
+      setRecipientNotice({ lines: [keep ? "Die Angaben gelten jetzt als Ihre Eingabe für diesen Empfänger." : dropped], undo: invoice });
     },
     rememberInProfile: (key: "vatId" | "buyerReference" | "email") => {
       if (!customer) return;
