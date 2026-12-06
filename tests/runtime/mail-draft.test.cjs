@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { simpleParser } = require('mailparser');
-const { buildDraftEml, readDraftEml, openExternalDraft, appleMailScript } = require('../../electron/mail-draft.cjs');
+const { execFileSync } = require('node:child_process');
+const { buildDraftEml, readDraftEml, openExternalDraft, appleMailScript, headerParameters } = require('../../electron/mail-draft.cjs');
 
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), crypto.randomBytes(70_000), Buffer.from('\n%%EOF\n')]);
@@ -69,7 +70,61 @@ test('Linux/Windows: the draft is written, read back and opened; the files are i
   assert.deepEqual(parsed.attachments.map((item) => sha(item.content)), files.map((file) => sha(file.bytes)));
   const directory = path.dirname(opened[0]);
   if (process.platform !== 'win32') assert.equal(fs.statSync(directory).mode & 0o777, 0o700);
-  for (const file of files) assert.equal(sha(fs.readFileSync(path.join(directory, file.filename))), sha(file.bytes));
+  // The checked copies of the files lie one level down, apart from the draft itself.
+  assert.deepEqual(fs.readdirSync(directory).sort(), ['Anhänge', path.basename(opened[0])].sort());
+  for (const file of files) assert.equal(sha(fs.readFileSync(path.join(directory, 'Anhänge', file.filename))), sha(file.bytes));
+});
+
+test('file names: ASCII as one quoted filename, others only as RFC 2231 filename* (folded when long), no second stand-in', async () => {
+  const long = `${'Ä'.repeat(40)} Aufmaß und Nachtrag für das 2. Obergeschoss (Heizkörper, Bäder, Küche).pdf`;
+  const named = [
+    { filename: 'Aufmaß Heizkörper 2. OG.pdf', contentType: 'application/pdf', bytes: Buffer.from('%PDF-1.4 a') },
+    { filename: 'Rechnung 2026-041.pdf', contentType: 'application/pdf', bytes: Buffer.from('%PDF-1.4 b') },
+    { filename: long, contentType: 'application/pdf', bytes: Buffer.from('%PDF-1.4 c') },
+  ];
+  const eml = buildDraftEml({ ...message, attachments: named });
+  const dispositions = eml.split('\r\n--').filter((part) => /Content-Disposition/.test(part)).map((part) => /Content-Disposition:[^]*?(?=\r\n[^ \t])/.exec(part)[0]);
+  assert.equal(dispositions.length, 3);
+  assert.equal(dispositions[0], "Content-Disposition: attachment;\r\n filename*=UTF-8''Aufma%C3%9F%20Heizk%C3%B6rper%202.%20OG.pdf");
+  assert.equal(dispositions[1], 'Content-Disposition: attachment;\r\n filename="Rechnung 2026-041.pdf"');
+  assert.match(dispositions[2], /^Content-Disposition: attachment;\r\n filename\*0\*=UTF-8''%C3%84/);
+  assert.match(dispositions[2], /;\r\n filename\*1\*=/);
+  for (const disposition of dispositions) {
+    assert.equal((disposition.match(/filename[*=]/g) ?? []).length, 1 + (disposition.match(/filename\*[1-9]\d*\*=/g) ?? []).length, 'one name, in one form');
+    assert.ok(disposition.split('\r\n').every((line) => line.length <= 78), 'folded below 78 characters');
+  }
+  assert.deepEqual(readDraftEml(eml).attachments.map((part) => part.filename), named.map((file) => file.filename));
+  assert.deepEqual((await simpleParser(eml)).attachments.map((part) => part.filename), named.map((file) => file.filename));
+  assert.equal(headerParameters("attachment; filename*0*=UTF-8''A%C3%9F; filename*1*=c.pdf").filename, 'Aßc.pdf');
+  assert.equal(headerParameters('attachment; filename="a \\"b\\".pdf"').filename, 'a "b".pdf');
+});
+
+test('an independent MIME reader (Python email, policy.default) finds the same names and bytes', (t) => {
+  let python = '';
+  try { python = execFileSync('python3', ['-I', '-c', 'import email.policy; print("ok")'], { encoding: 'utf8' }).trim(); } catch { /* not installed */ }
+  if (python !== 'ok') { t.skip('python3 is not available'); return; }
+  const named = [...files, { filename: 'Aufmaß Heizkörper 2. OG.pdf', contentType: 'application/pdf', bytes: Buffer.from('%PDF-1.4 a') }, { filename: `${'Ü'.repeat(30)} Nachtrag.pdf`, contentType: 'application/pdf', bytes: Buffer.from('%PDF-1.4 b') }];
+  const reader = [
+    'import sys, json, hashlib, email, email.policy',
+    'message = email.message_from_bytes(sys.stdin.buffer.read(), policy=email.policy.default)',
+    'print(json.dumps([[part.get_filename(), part.get_content_type(), hashlib.sha256(part.get_payload(decode=True)).hexdigest()] for part in message.iter_attachments()]))',
+  ].join('\n');
+  const parsed = JSON.parse(execFileSync('python3', ['-I', '-c', reader], { input: buildDraftEml({ ...message, attachments: named }), encoding: 'utf8' }));
+  assert.deepEqual(parsed, named.map((file) => [file.filename, file.contentType, sha(file.bytes)]));
+});
+
+test('a file of the document named like the draft („<Betreff>.eml“) is attached and does not collide with it', async () => {
+  const root = tempRoot();
+  const opened = [];
+  const companion = { filename: `${message.subject}.eml`, contentType: 'message/rfc822', bytes: Buffer.from('From: a@b.example\r\nSubject: Begleitschreiben\r\n\r\nText\r\n') };
+  const result = await openExternalDraft(message, [files[0], companion], { platform: 'linux', tempRoot: root, openPath: async (file) => { opened.push(file); return ''; } });
+  assert.equal(result.method, 'eml-opened');
+  assert.deepEqual(result.attachments.map((item) => item.name), [files[0].filename, companion.filename]);
+  const draft = fs.readFileSync(opened[0]);
+  assert.match(draft.toString('utf8'), /^MIME-Version: 1\.0\r\nX-Unsent: 1\r\n/, 'the opened file is the draft, not the document file');
+  const parts = (await simpleParser(draft)).attachments;
+  assert.deepEqual(parts.map((part) => sha(part.content)), [sha(files[0].bytes), sha(companion.bytes)]);
+  assert.equal(sha(fs.readFileSync(path.join(path.dirname(opened[0]), 'Anhänge', companion.filename))), sha(companion.bytes));
 });
 
 test('no program for .eml: the file is shown in its folder and the user is told so (nothing lost, nothing sent)', async () => {

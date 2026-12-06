@@ -10,8 +10,14 @@
  *   read back and checked part by part against the original bytes, then opened with the program the system names for
  *   .eml files (Outlook and Thunderbird open it as a draft). If none opens it, the file is shown in its folder.
  *
- * Every attachment is written to a private temporary folder and compared with its SHA-256 before anything is opened,
- * so a file the user does not see in the draft is never silently missing.
+ * Every attachment is written to a private temporary folder (its subfolder „Anhänge“, so no file of the document can
+ * take the draft's own name) and compared with its SHA-256 before anything is opened, so a file the user does not see
+ * in the draft is never silently missing.
+ *
+ * File names: an ASCII name is one quoted `filename=`; any other name is only the RFC 2231 `filename*` (UTF-8,
+ * percent-encoded, split into `filename*0*`, `filename*1*` … when long), the one form every current mail program
+ * reads. Both forms side by side made some readers (e.g. Python's email package) pick the ASCII stand-in
+ * („Aufma Heizkorper“). Content-Type keeps an RFC 2047 `name` for old programs, as Thunderbird writes it.
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -41,11 +47,43 @@ function safeFilename(name, fallback = 'Anhang') {
   return cleaned || fallback;
 }
 
-/** RFC 2231 `filename*` value plus a plain ASCII fallback for older programs. */
-function filenameParameters(name) {
+/**
+ * The file name parameter of Content-Disposition, folded onto lines of its own: `filename="…"` for an ASCII name, else
+ * only RFC 2231 `filename*=UTF-8''…`, split into numbered sections (never inside a %XX) on lines of at most 78.
+ */
+function filenameParameter(name) {
+  if (ascii(name)) return `\r\n filename="${name.replace(/["\\]/g, '_')}"`;
   const encoded = encodeURIComponent(name).replace(/['()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
-  const fallback = name.normalize('NFKD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '_').trim() || 'Anhang';
-  return { encoded, fallback };
+  if (encoded.length <= 60) return `\r\n filename*=UTF-8''${encoded}`;
+  // Lines stay within 78 characters: the first section also carries the charset prefix.
+  const sections = encoded.match(/%[0-9A-F]{2}|[^%]/g).reduce((all, piece) => {
+    if (all.length && all.at(-1).length + piece.length <= (all.length === 1 ? 50 : 60)) all[all.length - 1] += piece; else all.push(piece);
+    return all;
+  }, []);
+  return sections.map((section, index) => `\r\n filename*${index}*=${index === 0 ? "UTF-8''" : ''}${section}`).join(';');
+}
+
+/** Header parameters of one header value (`a="x"; b*=UTF-8''y; c*0*=…`), RFC 2231 sections joined and decoded. */
+function headerParameters(value) {
+  const plain = {};
+  const sections = {};
+  for (const match of String(value ?? '').matchAll(/;\s*([A-Za-z0-9_.-]+)(\*(\d+))?(\*)?\s*=\s*("(?:[^"\\]|\\.)*"|[^;\s]*)/g)) {
+    const [, key, , number, star, raw] = match;
+    const text = raw.startsWith('"') ? raw.slice(1, -1).replace(/\\(.)/g, '$1') : raw;
+    const name = key.toLowerCase();
+    if (number === undefined && !star) { plain[name] = text; continue; }
+    (sections[name] ??= []).push({ index: Number(number ?? 0), text, encoded: !!star });
+  }
+  const result = { ...plain };
+  for (const [name, list] of Object.entries(sections)) {
+    list.sort((a, b) => a.index - b.index);
+    if (list.some((entry, index) => entry.index !== index)) continue;
+    const first = list[0].encoded ? /^([^']*)'[^']*'(.*)$/.exec(list[0].text) : null;
+    if (list[0].encoded && (!first || !/^utf-8$/i.test(first[1]))) continue;
+    const joined = list.map((entry, index) => (index === 0 && first ? first[2] : entry.text)).join('');
+    try { result[name] = list.some(entry => entry.encoded) ? decodeURIComponent(joined) : joined; } catch { /* not decodable: left out */ }
+  }
+  return result;
 }
 
 const base64Lines = bytes => Buffer.from(bytes).toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? '';
@@ -79,12 +117,11 @@ function buildDraftEml({ to = '', cc = '', subject = '', text = '', attachments 
   for (const attachment of attachments) {
     const name = safeFilename(attachment.filename);
     const type = MIME_TYPE.test(String(attachment.contentType)) ? attachment.contentType : 'application/octet-stream';
-    const { encoded, fallback } = filenameParameters(name);
     lines.push(
       `--${boundary}`,
       `Content-Type: ${type}; name="${ascii(name) ? name.replace(/["\\]/g, '_') : encodedWords(name).replace(/\r\n /g, ' ')}"`,
       'Content-Transfer-Encoding: base64',
-      `Content-Disposition: attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+      `Content-Disposition: attachment;${filenameParameter(name)}`,
       '',
       base64Lines(attachment.bytes),
       '',
@@ -111,10 +148,9 @@ function readDraftEml(eml) {
   const parts = sections.slice(0, -1).map(section => {
     const [partHead, ...partBody] = section.replace(/^\r\n/, '').split('\r\n\r\n');
     const partHeaders = {};
-    for (const line of partHead.split('\r\n')) { const index = line.indexOf(':'); if (index > 0) partHeaders[line.slice(0, index).toLowerCase()] = line.slice(index + 1).trim(); }
+    for (const line of partHead.replace(/\r\n[ \t]/g, ' ').split('\r\n')) { const index = line.indexOf(':'); if (index > 0) partHeaders[line.slice(0, index).toLowerCase()] = line.slice(index + 1).trim(); }
     const bytes = Buffer.from(partBody.join('\r\n\r\n').replace(/\s+/g, ''), 'base64');
-    const star = /filename\*=UTF-8''([^;\s]+)/.exec(partHeaders['content-disposition'] ?? '')?.[1];
-    return { headers: partHeaders, bytes, filename: star ? decodeURIComponent(star) : undefined };
+    return { headers: partHeaders, bytes, filename: headerParameters(partHeaders['content-disposition']).filename };
   });
   return { headers, text: parts[0]?.bytes.toString('utf8') ?? '', attachments: parts.slice(1) };
 }
@@ -158,11 +194,14 @@ async function openExternalDraft(message, attachments, { platform = process.plat
   });
   const directory = await fs.mkdtemp(path.join(tempRoot, 'helferlein-entwurf-'));
   await fs.chmod(directory, 0o700).catch(() => {});
+  // The files go one level down: a document file named like the draft („Rechnung 2026-024.eml“) cannot collide with it.
+  const fileFolder = path.join(directory, 'Anhänge');
+  await fs.mkdir(fileFolder, { mode: 0o700 });
   const summary = files.map(file => ({ name: file.filename, size: file.bytes.length, sha256: file.sha256 }));
   try {
     const paths = [];
     for (const file of files) {
-      const target = path.join(directory, file.filename);
+      const target = path.join(fileFolder, file.filename);
       await fs.writeFile(target, file.bytes, { flag: 'wx', mode: 0o600 });
       if (sha256(await fs.readFile(target)) !== file.sha256) throw new Error(`„${file.filename}“ konnte nicht vollständig gespeichert werden. Es wurde kein Entwurf geöffnet.`);
       paths.push(target);
@@ -173,7 +212,7 @@ async function openExternalDraft(message, attachments, { platform = process.plat
       await fs.writeFile(emlPath, eml, { flag: 'wx', mode: 0o600 });
       // The file on disk is read back: every attachment must come out byte for byte.
       const back = readDraftEml(await fs.readFile(emlPath));
-      if (back.attachments.length !== files.length || back.attachments.some((part, index) => sha256(part.bytes) !== files[index].sha256)) {
+      if (back.attachments.length !== files.length || back.attachments.some((part, index) => sha256(part.bytes) !== files[index].sha256 || part.filename !== files[index].filename)) {
         throw new Error('Der E-Mail-Entwurf konnte nicht vollständig gespeichert werden. Es wurde kein Entwurf geöffnet.');
       }
       return emlPath;
@@ -202,4 +241,4 @@ async function openExternalDraft(message, attachments, { platform = process.plat
   }
 }
 
-module.exports = { buildDraftEml, readDraftEml, openExternalDraft, appleMailScript, safeFilename };
+module.exports = { buildDraftEml, readDraftEml, openExternalDraft, appleMailScript, safeFilename, headerParameters };
