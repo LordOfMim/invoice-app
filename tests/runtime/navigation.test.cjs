@@ -9,7 +9,7 @@ const { createLoader } = require('./helpers/load-typescript.cjs');
 
 const load = createLoader();
 const { navGroups, locate, isAreaPage, navPages } = load('src/components/shell/nav.ts');
-const { buildSearchIndex, searchPalette, firstEntry, normalizeSearch, scoreEntry, queryWords } = load('src/components/shell/search.ts');
+const { buildSearchIndex, searchPalette, firstEntry, normalizeSearch, scoreEntry, queryWords, amountSearchText } = load('src/components/shell/search.ts');
 const { buildWorklist, draftReadiness, isQuoteDraft } = load('src/app/dashboard/worklist.ts');
 
 const dataset = JSON.parse(fs.readFileSync(path.resolve('tests/fixtures/synthetic/dataset.json'), 'utf8'));
@@ -113,6 +113,55 @@ test('pages and rare functions are found by name and by everyday words', () => {
   // The area stands beside a page only when it says something new.
   assert.equal(index.pages.find((page) => page.href === '/quotes').meta, 'Belege');
   assert.equal(index.pages.find((page) => page.href === '/settings').meta, undefined);
+});
+
+test('ue, oe and ae find ü, ö and ä, and the other way round', () => {
+  assert.equal(normalizeSearch('Kruemelmann'), normalizeSearch('Krümelmann'));
+  assert.equal(normalizeSearch('Oelmann'), normalizeSearch('Ölmann'));
+  assert.equal(normalizeSearch('Aerztehaus'), normalizeSearch('Ärztehaus'));
+  const krumelmann = '/customers/6c0c7b60-05da-40df-9f81-4570ff691f64';
+  for (const query of ['Kruemelmann', 'krümelmann', 'krumelmann']) {
+    assert.equal(top(query).href, krumelmann, query);
+    assert.equal(search(query).find((group) => group.key === 'documents').entries.length >= 2, true, `${query}: its documents`);
+  }
+});
+
+test('an amount from a bank statement finds its invoice, short numbers do not hit every document', () => {
+  assert.equal(amountSearchText(1234.5), '1.234,50 1234,50 1234.50 1,234.50');
+  assert.equal(amountSearchText(517.65), '517,65 517.65');
+  assert.equal(amountSearchText(0), '');
+  const overdue = '/invoices/7d40bc9a-f95c-462b-8daf-2b05751cfc48';
+  for (const query of ['517,65', '517,65 €', '517.65', '€517,65']) assert.equal(top(query).href, overdue, query);
+  // With and without the thousands separator, and the start of an amount.
+  const arzt = '/invoices/38f0ead9-62c5-4083-9819-e47f23be4369';
+  for (const query of ['2.132,00', '2132,00', '2132', '2.132']) assert.ok(search(query).find((group) => group.key === 'documents')?.entries.some((entry) => entry.href === arzt), query);
+  // The amount is shown beside the number.
+  assert.match(top('517,65').sub, /517,65\s€/);
+  // Two digits without a comma are no amount; the middle of an amount is no match.
+  const amountOnly = (query) => (search(query).find((group) => group.key === 'documents')?.entries ?? []).filter((entry) => !entry.sub.includes(query) && !entry.title.includes(query));
+  assert.deepEqual(amountOnly('65'), []);
+  assert.equal(search('17,65').length, 0);
+});
+
+test('state words open the filtered invoice list, e-invoice words the documents and customers that have it', () => {
+  assert.equal(top('überfällig').href, '/invoices?status=overdue');
+  assert.equal(top('ueberfaellig').href, '/invoices?status=overdue');
+  assert.equal(top('mahnung').href, '/invoices?status=overdue');
+  assert.equal(top('offen').href, '/invoices?status=unpaid');
+  assert.equal(top('bezahlt').href, '/invoices?status=paid');
+  assert.equal(top('entwürfe').href, '/invoices?status=draft');
+  const bezirksamt = '/customers/1d53278c-23d3-48b2-ae69-6f3082713d73';
+  for (const query of ['leitweg', 'xrechnung', '04011000']) {
+    const groups = search(query);
+    assert.ok(groups.find((group) => group.key === 'customers')?.entries.some((entry) => entry.href === bezirksamt), `${query}: customer`);
+    assert.ok(groups.find((group) => group.key === 'documents')?.entries.some((entry) => entry.href === '/invoices/d4b92117-f866-4eaa-8076-f73f4c83c5b3'), `${query}: 2026-028`);
+  }
+  assert.ok(search('zugferd').find((group) => group.key === 'documents').entries.length > 0);
+  // A keyword matches at the start of a word only: „rechnung“ does not list every XRechnung.
+  const tagged = { id: 'x', group: 'documents', title: 'x', fields: [{ text: 'XRechnung Leitweg-ID Käuferreferenz 04011000-1', weight: 0.5, kind: 'keyword' }] };
+  assert.equal(scoreEntry(tagged, queryWords('rechnung')), 0);
+  assert.ok(scoreEntry(tagged, queryWords('xrech')) > 0);
+  assert.ok(scoreEntry(tagged, queryWords('kauferreferenz')) > 0);
 });
 
 test('actions come first for their words; the empty query offers actions, recent documents and pages', () => {

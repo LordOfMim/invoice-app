@@ -1,5 +1,8 @@
+import { computeInvoiceTotals } from "@/lib/calc";
 import type { Language, PersistedDataV1 } from "@/lib/domain";
+import { suggestedFormat } from "@/lib/einvoice/readiness";
 import { createInvoiceDirectory } from "@/lib/invoiceDirectory";
+import { formatMoney } from "@/lib/money";
 import { formatDay, quoteStatus } from "@/components/invoiceStatus";
 import type { Tone } from "@/components/ui/Status";
 import { navGroups, navPages } from "./nav";
@@ -11,8 +14,11 @@ import { navGroups, navPages } from "./nav";
  *
  * Matching: every word of the query has to match somewhere (AND). A word scores by how it meets a field — the whole
  * field (a document number typed in full), the start of the field, the start of a word in it, anywhere in it — times
- * the field's weight (name and number before project, keywords and address). Case, umlauts and ß do not matter
- * („muller“ finds „Müller“). Ties go to the newer document. Groups appear in the order of their best match (on a tie:
+ * the field's weight (name and number before project, keywords and address). Case, umlauts and ß do not matter, and
+ * ue/oe/ae equal ü/ö/ä („muller“ and „mueller“ find „Müller“). Amounts are found as written on a bank statement
+ * („517,65“, „1.234,50“, „1234.50“) once the query looks like one: with a comma or at least three digits, so that
+ * short numbers do not hit every document. Words such as „überfällig“ or „Mahnung“ lead to the filtered invoice
+ * list, „XRechnung“, „ZUGFeRD“ and „Leitweg“ to the documents and customers that have it. Ties go to the newer document. Groups appear in the order of their best match (on a tie:
  * actions, customers, documents, pages), so Enter opens the best hit; with an empty query the palette offers the
  * actions, the last edited documents and every page.
  */
@@ -29,10 +35,16 @@ export type SearchEntry = {
   status?: { label: string; tone: Tone };
   href?: string;
   action?: PaletteAction;
-  fields: readonly { text: string; weight: number }[];
+  fields: readonly SearchField[];
   /** ISO timestamp for ties and „Zuletzt bearbeitet“. */
   recency?: string;
 };
+
+/**
+ * A searchable text. `amount`: money values, only matched by queries that look like an amount. `keyword`: tags such
+ * as „XRechnung“, matched at the start of a word only (so „rechnung“ does not hit every XRechnung).
+ */
+export type SearchField = { text: string; weight: number; kind?: "amount" | "keyword" };
 
 export type SearchIndex = { actions: SearchEntry[]; documents: SearchEntry[]; customers: SearchEntry[]; pages: SearchEntry[] };
 
@@ -42,7 +54,7 @@ export type SearchGroup = { key: SearchGroupKey; label: string; entries: SearchE
 const RECENT_LIMIT = 5;
 export const GROUP_LIMITS: Record<Exclude<SearchGroupKey, "recent">, number> = { actions: 5, documents: 8, customers: 5, pages: 6 };
 
-/** Lower case without diacritics; ß as ss; runs of space as one. */
+/** Lower case without diacritics; ß as ss; ue/oe/ae as u/o/a (the spelling without umlauts); runs of space as one. */
 export function normalizeSearch(value: string): string {
   return value
     .normalize("NFD")
@@ -50,29 +62,47 @@ export function normalizeSearch(value: string): string {
     .replace(/\u00AD/g, "")
     .toLowerCase()
     .replace(/ß/g, "ss")
+    .replace(/([aou])e/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** A query word that reads as an amount: digits with a decimal comma or at least three digits („517,65“, „1.234“). */
+function isAmountWord(word: string): boolean {
+  if (!/^\d[\d.,]*$/.test(word)) return false;
+  return word.includes(",") || word.replace(/\D/g, "").length >= 3;
+}
+
+/** The ways an amount is written: „1.234,50“, „1234,50“, „1234.50“, „1,234.50“. Empty for nothing to find. */
+export function amountSearchText(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const [whole, cents] = value.toFixed(2).split(".");
+  const group = (separator: string) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, separator);
+  return [...new Set([`${group(".")},${cents}`, `${whole},${cents}`, `${whole}.${cents}`, `${group(",")}.${cents}`])].join(" ");
 }
 
 const WORD_BREAK = /[\s,.;:()/\\_+&-]+/;
 
 /** Score of one query word against one normalized field: 0 when it does not occur. */
-function wordScore(field: string, word: string): number {
+function wordScore(field: string, word: string, kind?: SearchField["kind"]): number {
   if (!field || !word) return 0;
+  if (kind === "amount" && !isAmountWord(word)) return 0;
   if (field === word) return 100;
   if (field.startsWith(word)) return 60;
+  if (kind === "amount") return field.split(" ").some((part) => part.startsWith(word)) ? 50 : 0;
   if (field.split(WORD_BREAK).some((part) => part.startsWith(word))) return 40;
+  if (kind === "keyword") return 0;
   if (field.includes(word)) return 20;
   return 0;
 }
 
-type Prepared = { entry: SearchEntry; fields: { text: string; weight: number }[] };
+type Prepared = { entry: SearchEntry; fields: SearchField[] };
 const preparedCache = new WeakMap<SearchEntry, Prepared>();
 
 function prepare(entry: SearchEntry): Prepared {
   let prepared = preparedCache.get(entry);
   if (!prepared) {
-    prepared = { entry, fields: entry.fields.filter((field) => field.text).map((field) => ({ text: normalizeSearch(field.text), weight: field.weight })) };
+    prepared = { entry, fields: entry.fields.filter((field) => field.text).map((field) => ({ text: field.kind === "amount" ? field.text : normalizeSearch(field.text), weight: field.weight, kind: field.kind })) };
     preparedCache.set(entry, prepared);
   }
   return prepared;
@@ -85,18 +115,19 @@ export function scoreEntry(entry: SearchEntry, words: readonly string[]): number
   let total = 0;
   for (const word of words) {
     let best = 0;
-    for (const field of fields) best = Math.max(best, wordScore(field.text, word) * field.weight);
+    for (const field of fields) best = Math.max(best, wordScore(field.text, word, field.kind) * field.weight);
     if (best === 0) return 0;
     total += best;
   }
   // Several words typed in the order of a name („müller gmbh“) rank above the same words found apart.
   const whole = words.join(" ");
-  if (words.length > 1 && fields.some((field) => field.weight >= 1 && field.text.startsWith(whole))) total += 30;
+  if (words.length > 1 && fields.some((field) => field.weight >= 1 && !field.kind && field.text.startsWith(whole))) total += 30;
   return total;
 }
 
 export function queryWords(query: string): string[] {
-  const normalized = normalizeSearch(query);
+  // „517,65 €“ or „€517,65“ as copied from a statement: the currency sign is no word of its own.
+  const normalized = normalizeSearch(query.replace(/€/g, " "));
   return normalized ? normalized.split(" ") : [];
 }
 
@@ -185,37 +216,76 @@ export function buildSearchIndex(data: Pick<PersistedDataV1, "invoices" | "credi
       { key: "mail-account", title: "Mailbox account", href: "/mail/account", area: "E-mail", keywords: "imap smtp password server" },
     ];
   for (const place of deep) pages.push({ id: `page:${place.key}`, group: "pages", title: place.title, meta: place.area, href: place.href, fields: [{ text: place.title, weight: 1 }, { text: place.keywords, weight: 0.5 }] });
+  // A state asked for by its word opens the invoice list filtered to it, the same lists the start page links to. The
+  // first keyword is the everyday word for it and ranks the list above the unfiltered „Rechnungen“.
+  const states: { key: string; title: string; keywords: string }[] = de
+    ? [
+      { key: "overdue", title: "Überfällige Rechnungen", keywords: "überfällig mahnung mahnen zahlungserinnerung säumig" },
+      { key: "unpaid", title: "Offene Rechnungen", keywords: "offen unbezahlt ausstehend forderungen" },
+      { key: "paid", title: "Bezahlte Rechnungen", keywords: "bezahlt beglichen" },
+      { key: "draft", title: "Rechnungsentwürfe", keywords: "entwürfe entwurf nicht gestellt" },
+    ]
+    : [
+      { key: "overdue", title: "Overdue invoices", keywords: "overdue reminder dunning late" },
+      { key: "unpaid", title: "Open invoices", keywords: "open unpaid outstanding receivables" },
+      { key: "paid", title: "Paid invoices", keywords: "paid settled" },
+      { key: "draft", title: "Invoice drafts", keywords: "drafts draft not issued" },
+    ];
+  for (const state of states) {
+    pages.push({ id: `page:invoices-${state.key}`, group: "pages", title: state.title, meta: de ? "Rechnungen" : "Invoices", href: `/invoices?status=${state.key}`, fields: [{ text: state.title, weight: 1 }, { text: state.keywords, weight: 0.6 }] });
+  }
 
   if (!data) return { actions, documents: [], customers: [], pages };
 
   const noRecipient = de ? "Ohne Empfänger" : "No recipient";
+  const money = (value: number, currency: string | undefined) => (value > 0 ? formatMoney(value, currency || "EUR", locale) : "");
+  /** E-invoice features as words: the chosen output and a Leitweg-ID or buyer reference with its value. */
+  const features = (output: string | undefined, reference: string | undefined) => [
+    output === "xrechnung" && "XRechnung",
+    output === "zugferd" && "ZUGFeRD",
+    reference?.trim() && `Leitweg-ID Käuferreferenz ${reference.trim()}`,
+  ].filter(Boolean).join(" ");
   const directory = options.directory ?? createInvoiceDirectory();
+  const customerById = new Map(data.customers.map((customer) => [customer.id, customer]));
   const documents: SearchEntry[] = [];
   for (const row of directory.rows(data.invoices, data.creditNotes, locale, language, today)) {
     const invoice = row.invoice;
     const number = invoice.invoiceNumber.trim();
+    const total = row.balance.effectiveTotal;
+    const open = row.balance.remainingAmount;
     documents.push({
       id: `invoice:${invoice.id}`,
       group: "documents",
       title: invoice.recipient.name || noRecipient,
-      sub: join(number ? `${de ? "Rechnung" : "Invoice"} ${number}` : (de ? "Rechnungsentwurf" : "Invoice draft"), invoice.projectReference?.trim(), day(invoice.invoiceDate)),
+      sub: join(number ? `${de ? "Rechnung" : "Invoice"} ${number}` : (de ? "Rechnungsentwurf" : "Invoice draft"), money(total, invoice.currency), invoice.projectReference?.trim(), day(invoice.invoiceDate)),
       status: { label: row.status.label, tone: row.status.tone },
       href: `/invoices/${invoice.id}`,
-      fields: [{ text: number, weight: 1 }, { text: invoice.recipient.name, weight: 1 }, { text: invoice.projectReference ?? "", weight: 0.8 }, { text: invoice.recipient.contact, weight: 0.4 }],
+      fields: [
+        { text: number, weight: 1 }, { text: invoice.recipient.name, weight: 1 }, { text: invoice.projectReference ?? "", weight: 0.8 }, { text: invoice.recipient.contact, weight: 0.4 },
+        // The amount to pay and, when part is paid or credited, what is still open.
+        { text: amountSearchText(total), weight: 0.9, kind: "amount" },
+        ...(open > 0 && Math.abs(open - total) >= 0.005 ? [{ text: amountSearchText(open), weight: 0.9, kind: "amount" as const }] : []),
+        // The output as the mask shows it: chosen, otherwise suggested from the customer (the same rule as there).
+        { text: features(invoice.einvoice?.output ?? suggestedFormat(invoice, invoice.customerId ? customerById.get(invoice.customerId) : undefined), invoice.einvoice?.buyerReference), weight: 0.5, kind: "keyword" },
+      ],
       recency: invoice.updatedAt || invoice.createdAt,
     });
   }
   for (const quote of data.quotes ?? []) {
     const number = quote.invoiceNumber.trim();
     const status = quoteStatus(quote, today, language);
+    const total = computeInvoiceTotals(quote).total;
     documents.push({
       id: `quote:${quote.id}`,
       group: "documents",
       title: quote.recipient.name || noRecipient,
-      sub: join(number ? `${de ? "Angebot" : "Quote"} ${number}` : (de ? "Angebotsentwurf" : "Quote draft"), quote.projectReference?.trim(), day(quote.invoiceDate)),
+      sub: join(number ? `${de ? "Angebot" : "Quote"} ${number}` : (de ? "Angebotsentwurf" : "Quote draft"), money(total, quote.currency), quote.projectReference?.trim(), day(quote.invoiceDate)),
       status: number ? { label: status.label, tone: status.tone } : { label: de ? "Entwurf" : "Draft", tone: "muted" },
       href: `/quotes/${quote.id}`,
-      fields: [{ text: number, weight: 1 }, { text: quote.recipient.name, weight: 1 }, { text: quote.projectReference ?? "", weight: 0.8 }, { text: quote.recipient.contact, weight: 0.4 }],
+      fields: [
+        { text: number, weight: 1 }, { text: quote.recipient.name, weight: 1 }, { text: quote.projectReference ?? "", weight: 0.8 }, { text: quote.recipient.contact, weight: 0.4 },
+        { text: amountSearchText(total), weight: 0.9, kind: "amount" },
+      ],
       recency: quote.updatedAt || quote.createdAt,
     });
   }
@@ -259,7 +329,11 @@ export function buildSearchIndex(data: Pick<PersistedDataV1, "invoices" | "credi
     title: customer.name || (de ? "Unbenannter Kunde" : "Unnamed customer"),
     sub: join(customer.contact, customer.address.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-1)[0]),
     href: `/customers/${customer.id}`,
-    fields: [{ text: customer.name, weight: 1 }, { text: customer.contact, weight: 0.6 }, { text: customer.email ?? "", weight: 0.5 }, { text: customer.address, weight: 0.3 }],
+    fields: [
+      { text: customer.name, weight: 1 }, { text: customer.contact, weight: 0.6 }, { text: customer.email ?? "", weight: 0.5 }, { text: customer.address, weight: 0.3 },
+      // A customer with a Leitweg-ID gets XRechnung unless the profile asks for something else (`suggestedFormat`).
+      { text: features(customer.preferredOutput ?? (customer.buyerReference?.trim() ? "xrechnung" : undefined), customer.buyerReference), weight: 0.5, kind: "keyword" },
+    ],
     recency: customer.updatedAt || customer.createdAt,
   }));
 
