@@ -41,7 +41,7 @@ Fertige Pakete stehen unter [**Releases**](https://github.com/LordOfMim/invoice-
 | --- | --- |
 | macOS (Apple Silicon) | `Helferlein-<Version>-mac-arm64.dmg` |
 | macOS (Intel) | `Helferlein-<Version>-mac-x64.dmg` |
-| Windows 10/11 (64 Bit) | `Helferlein-<Version>-win-x64.exe` (Installer) oder `…-win-x64-portable.exe` |
+| Windows 10/11 (64 Bit) | `Helferlein-<Version>-win-x64.exe` (Installer) oder `…-win-x64-portable.exe` – 1.5.0 erscheint vorerst ohne Windows-Paket; unter Windows bleibt die zuletzt veröffentlichte Version in Gebrauch |
 | Linux (64 Bit) | `Helferlein-<Version>-linux-x86_64.AppImage` oder `…-linux-amd64.deb` |
 
 Die Pakete sind derzeit **nicht signiert**. macOS verlangt deshalb beim ersten Start die Freigabe unter *Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“*; Windows SmartScreen zeigt „Weitere Informationen → Trotzdem ausführen“.

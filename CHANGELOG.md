@@ -8,6 +8,9 @@ Neue Oberfläche, eine Rechnungsmaske mit E-Rechnung im selben Ablauf, echte PDF
 verschlüsselte lokale Datenbank. Bestehende Daten werden beim ersten Start geprüft übernommen; das Original bleibt
 unverändert gesichert.
 
+1.5.0 erscheint für macOS und Linux. Ein Windows-Paket folgt, sobald die neue Datenbank unter Windows geprüft ist; bis
+dahin bleibt dort die zuletzt veröffentlichte Version in Gebrauch.
+
 ### Daten
 
 - **Lokale Datenbank**: Die Desktop-App speichert in einer SQLite-Datenbank im bisherigen Datenordner (`helferlein-data.sqlite`).
