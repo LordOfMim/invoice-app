@@ -1,0 +1,39 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 691 >>
+stream
+BT /F1 18 Tf 56 780 Td (Aufmass Heizkoerper 2. OG) Tj ET
+BT /F1 10 Tf 56 760 Td (Synthetische Testdatei - keine echten Daten (Helferlein Kompatibilitaetstest)) Tj ET
+BT /F1 11 Tf 56 720 Td (Raum            Heizkoerper            Laenge   Ventil) Tj ET
+BT /F1 11 Tf 56 704 Td (Behandlung 1    Typ 22 / 600 / 1000    1,00 m   Thermostat) Tj ET
+BT /F1 11 Tf 56 688 Td (Behandlung 2    Typ 22 / 600 / 1000    1,00 m   Thermostat) Tj ET
+BT /F1 11 Tf 56 672 Td (Empfang         Typ 33 / 500 / 1400    1,40 m   Thermostat) Tj ET
+BT /F1 11 Tf 56 656 Td (Flur            Typ 11 / 600 / 800     0,80 m   Thermostat) Tj ET
+BT /F1 11 Tf 56 620 Td (Aufgenommen: Muster Haustechnik GmbH, 22.09.2026) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000983 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1080
+%%EOF

@@ -173,6 +173,8 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
     held.current = held.current.filter((item) => item !== id);
     setAttachments((current) => current.filter((item) => item.id !== id));
     void mailApi()?.discardAttachments([id]);
+    // The pressed button leaves with its row: keep the keyboard in the attachment area instead of the dialog frame.
+    requestAnimationFrame(() => form.current?.querySelector<HTMLButtonElement>("[data-attach]")?.focus());
   };
 
   const send = async () => {
@@ -211,6 +213,9 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
   const fieldError = (field: string) => (error?.field === field ? error.text : undefined);
   const generalError = error && !["to", "cc", "subject", "text"].includes(error.field) ? error.text : "";
   const loginRefused = error?.field === "auth";
+  // A failed send is reported below the attachments: it is brought into view, the text above stays as written.
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (generalError) errorBox.current?.scrollIntoView({ block: "nearest" }); }, [generalError]);
 
   return (
     <DialogContent
@@ -229,7 +234,7 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
           <DialogDescription className="sr-only">E-Mail schreiben und aus dem verbundenen Postfach senden.</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-col gap-4 overflow-y-auto">
-          <Field label="An" error={fieldError("to")} hint={showCc ? undefined : "Mehrere Adressen mit Komma trennen."}>
+          <Field label="An" error={fieldError("to")} hint={draft.toSource && to === draft.to ? draft.toSource : showCc ? undefined : "Mehrere Adressen mit Komma trennen."}>
             <Input type="text" inputMode="email" autoComplete="off" spellCheck={false} value={to} onChange={(event) => setTo(event.target.value)} placeholder="name@beispiel.de" />
           </Field>
           {showCc ? (
@@ -251,14 +256,14 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
               <span className={`font-sans text-base font-medium tracking-snug ${attachmentProblem ? "text-danger-ink" : "text-ink-secondary"}`}>
                 {attachments.length === 0 ? "Keine Anhänge" : `${attachments.length} ${attachments.length === 1 ? "Anhang" : "Anhänge"}, ${formatBytes(totalSize) || "0 KB"} von höchstens ${LIMIT_MB} MB`}
               </span>
-              <Button size="sm" loading={busy === "attach"} disabled={busy !== null || atFileLimit} aria-describedby={atFileLimit ? attachHint : undefined} onClick={() => { void attach(); }}>Datei anhängen</Button>
+              <Button data-attach size="sm" loading={busy === "attach"} disabled={busy !== null || atFileLimit} aria-describedby={atFileLimit ? attachHint : undefined} onClick={() => { void attach(); }}>Datei anhängen</Button>
             </div>
             {atFileLimit && !tooManyFiles && <p id={attachHint} className="font-sans text-base tracking-snug text-ink-muted">Mehr als {MAIL_MAX_ATTACHMENTS} Dateien lassen sich nicht an eine E-Mail anhängen. Für weitere Dateien schreiben Sie bitte eine zweite E-Mail.</p>}
             {attachmentProblem && <StatusNote tone="error" role="alert">{attachmentProblem}</StatusNote>}
             {attachments.length > 0 && (
-              <ul className="flex flex-col divide-y divide-line rounded-card-sm shadow-medium">
+              <ul aria-label="Anhänge" className="flex flex-col divide-y divide-line border-y border-line">
                 {attachments.map((item) => (
-                  <li key={item.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                  <li key={item.id} className="flex items-center justify-between gap-3 py-1.5">
                     <span className="min-w-0 break-words font-sans text-lg tracking-snug text-ink">{item.name} <span className="text-base text-ink-muted">{formatBytes(item.size)}</span></span>
                     <Button size="sm" variant="ghost" disabled={busy !== null} aria-label={`Anhang ${item.name} entfernen`} onClick={() => removeAttachment(item.id)}>Entfernen</Button>
                   </li>
@@ -268,10 +273,13 @@ function ComposeForm({ draft, onClose, onSent, closeRequest }: { draft: ComposeD
           </div>
 
           {generalError && (
-            <StatusNote tone="error" role="alert" action={loginRefused ? <Button size="sm" disabled={busy !== null} onClick={checkMailbox}>Postfach prüfen</Button> : undefined}>
-              {generalError}
-              {loginRefused && " Unter „Postfach prüfen“ geben Sie das Passwort neu ein. Sie können diese E-Mail auch schließen und das Dokument wie früher an das E-Mail-Programm Ihres Computers übergeben."}
-            </StatusNote>
+            <div ref={errorBox} className="scroll-my-4">
+              <StatusNote tone="error" role="alert" action={loginRefused ? <Button size="sm" disabled={busy !== null} onClick={checkMailbox}>Postfach prüfen</Button> : undefined}>
+                {generalError}
+                {loginRefused && " Unter „Postfach prüfen“ geben Sie das Passwort neu ein. Sie können diese E-Mail auch schließen und das Dokument wie früher an das E-Mail-Programm Ihres Computers übergeben."}
+                {!loginRefused && error?.field !== "attachments" && " Die E-Mail wurde nicht gesendet. Text und Anhänge bleiben erhalten; „Senden“ versucht es noch einmal."}
+              </StatusNote>
+            </div>
           )}
         </DialogBody>
         {confirmDiscard ? (

@@ -73,6 +73,16 @@ export function addDays(dateOnly: string, days: number): string {
 }
 
 /** True for a real calendar date in YYYY-MM-DD form (2026-02-30 is not one). */
+/**
+ * The due date (or the "valid until" of a quote) after the document date moved from `previousDate` to `nextDate`: it
+ * keeps its distance, so a draft dated later is not overdue at once. Returns `dueDate` unchanged when one of the dates
+ * is no calendar date or the old due date lay before the old document date (nothing sensible to keep).
+ */
+export function shiftDueDate(previousDate: string, nextDate: string, dueDate: string): string {
+  if (!isDateOnly(previousDate) || !isDateOnly(nextDate) || !isDateOnly(dueDate) || dueDate < previousDate) return dueDate;
+  return addDays(nextDate, daysBetweenDateOnly(previousDate, dueDate));
+}
+
 export function isDateOnly(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const date = parseDateOnly(value);

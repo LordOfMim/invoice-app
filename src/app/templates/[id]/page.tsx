@@ -1,13 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { use, useMemo, useState } from "react";
-import { Button } from "@/components/ui/Button";
+import { LinkButton } from "@/components/ui/Button";
 import { Choice, Field } from "@/components/ui/Field";
 import { FormSection } from "@/components/ui/FormLayout";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
-import { Page, PageHeader, RecordStamp, Section, initialsOf } from "@/components/ui/Layout";
+import { EmptyState, LoadingState, Page, PageHeader, RecordStamp, Section, initialsOf } from "@/components/ui/Layout";
+import { OverflowMenu } from "@/components/ui/Menu";
 import { ConfirmDialog } from "@/components/ui/Dialog";
 import { usePageCrumb } from "@/components/shell/AppShell";
 import { t } from "@/lib/i18n";
@@ -15,6 +15,13 @@ import { usePersistedData } from "@/lib/storage/useStore";
 import { deleteTemplateVariant, upsertTemplateVariant } from "@/lib/storage/store";
 import type { TemplateVariant, TemplateCustomization, InvoiceTemplateId } from "@/lib/domain";
 
+const BASE_NAMES: Record<string, string> = { classic: "Classic", modern: "Modern", minimal: "Minimal" };
+
+/*
+ * One template variant: the settings left, a schematic sample right (sticky while the settings scroll). The sample
+ * only shows the effect of the settings; the real document is previewed in the invoice. The printed templates
+ * themselves are not touched here.
+ */
 export default function TemplateEditorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { adapter, data } = usePersistedData();
@@ -25,13 +32,22 @@ export default function TemplateEditorPage({ params }: { params: Promise<{ id: s
   const variant = useMemo(() => data?.templateVariants.find((tv) => tv.id === id) ?? null, [data?.templateVariants, id]);
   usePageCrumb(variant ? variant.name || t(language, "common.unnamed") : null);
 
-  if (!adapter) return <p className="font-sans text-lg tracking-snug text-ink-muted">{t(language, "common.loading")}</p>;
+  if (!adapter || !data) {
+    return (
+      <Page>
+        <LoadingState label={t(language, "common.loading")} rows={4} />
+      </Page>
+    );
+  }
 
   if (!variant) {
     return (
       <Page>
-        <PageHeader title={t(language, "templates.notFound")} />
-        <div><Link href="/templates" className="font-sans text-lg font-medium tracking-snug text-link underline-offset-3 hover:underline">{t(language, "templates.back")}</Link></div>
+        <EmptyState
+          title={t(language, "templates.notFound").replace(/\.$/, "")}
+          description={de ? "Vielleicht wurde sie gelöscht. Die übrigen finden Sie unter Vorlagen." : "It may have been deleted. The others are under Templates."}
+          action={<LinkButton href="/templates">{t(language, "templates.back")}</LinkButton>}
+        />
       </Page>
     );
   }
@@ -39,6 +55,8 @@ export default function TemplateEditorPage({ params }: { params: Promise<{ id: s
   const save = (next: TemplateVariant) => upsertTemplateVariant(adapter, next);
   const updateCustomization = (updates: Partial<TemplateCustomization>) => save({ ...variant, customization: { ...variant.customization, ...updates } });
   const c = variant.customization;
+  const baseName = BASE_NAMES[variant.baseTemplateId] ?? variant.baseTemplateId;
+  const usedIn = [...data.invoices, ...(data.quotes ?? []), ...data.recurringInvoices].filter((doc) => doc.layout?.templateVariantId === variant.id).length;
   const cellPadding = c.tablePadding === "compact" ? "py-1" : c.tablePadding === "spacious" ? "py-3" : "py-2";
 
   return (
@@ -47,8 +65,14 @@ export default function TemplateEditorPage({ params }: { params: Promise<{ id: s
         variant="entity"
         title={variant.name || t(language, "templates.new")}
         initials={initialsOf(variant.name) || "V"}
-        description={de ? `Variante der Vorlage ${variant.baseTemplateId}. Änderungen werden automatisch lokal gespeichert.` : `Variant of the ${variant.baseTemplateId} template. Changes are saved locally automatically.`}
-        actions={<Button variant="ghost" className="text-danger-ink hover:bg-danger-tint" onClick={() => setShowDelete(true)}>{de ? "Variante löschen …" : "Delete variant …"}</Button>}
+        description={de ? `Variante der Vorlage ${baseName}. Änderungen werden automatisch gespeichert.` : `Variant of the ${baseName} template. Changes are saved automatically.`}
+        meta={[usedIn > 0 ? (de ? `Verwendet in ${usedIn} ${usedIn === 1 ? "Dokument" : "Dokumenten"}` : `Used in ${usedIn} documents`) : (de ? "Noch in keinem Dokument verwendet" : "Not used in any document yet")]}
+        actions={(
+          <OverflowMenu
+            label={`${de ? "Weitere Aktionen für" : "More actions for"} ${variant.name || t(language, "common.unnamed")}`}
+            items={[{ label: de ? "Variante löschen …" : "Delete variant …", tone: "danger", onSelect: () => setShowDelete(true) }]}
+          />
+        )}
       />
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
@@ -67,10 +91,11 @@ export default function TemplateEditorPage({ params }: { params: Promise<{ id: s
           </FormSection>
 
           <FormSection title={t(language, "templates.typography")} columns={1}>
+            {/* Lokale Lösung: src/components/ui hat noch keinen Schieberegler-Baustein (im Bericht gemeldet). */}
             <Field label={`${t(language, "templates.fontSizeScale")}: ${(c.fontSizeScale * 100).toFixed(0)} %`}>
               <input type="range" min="0.8" max="1.2" step="0.05" value={c.fontSizeScale} onChange={(e) => updateCustomization({ fontSizeScale: parseFloat(e.target.value) })} className="h-10 w-full accent-ink" />
             </Field>
-            <Field label={`${t(language, "templates.lineSpacing")}: ${c.lineSpacing.toFixed(1)}`}>
+            <Field label={`${t(language, "templates.lineSpacing")}: ${c.lineSpacing.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`}>
               <input type="range" min="1" max="2" step="0.1" value={c.lineSpacing} onChange={(e) => updateCustomization({ lineSpacing: parseFloat(e.target.value) })} className="h-10 w-full accent-ink" />
             </Field>
           </FormSection>
@@ -101,12 +126,12 @@ export default function TemplateEditorPage({ params }: { params: Promise<{ id: s
           </FormSection>
 
           <RecordStamp>
-            {t(language, "common.created")}: {new Date(variant.createdAt).toLocaleString(locale)} · {t(language, "common.updated")}: {new Date(variant.updatedAt).toLocaleString(locale)}
+            {t(language, "common.created")} {new Date(variant.createdAt).toLocaleString(locale)}, {t(language, "common.updated").toLocaleLowerCase(locale)} {new Date(variant.updatedAt).toLocaleString(locale)}
           </RecordStamp>
         </div>
 
         {/* Schematic sample of the variant settings; the real document preview lives in the invoice. */}
-        <Section title={t(language, "templates.preview")} summary={de ? "Schematische Probe. Das echte Dokument sehen Sie in der Rechnung unter „Vorschau“." : "Schematic sample. See the real document in an invoice under “Preview”."} className="lg:sticky lg:top-20">
+        <Section title={t(language, "templates.preview")} summary={de ? "Schematische Probe. Das echte Dokument sehen Sie in der Rechnung unter „Vorschau“." : "Schematic sample. See the real document in an invoice under “Preview”."} className="lg:sticky lg:top-[calc(var(--shell-header)+1rem)]">
           <div className="rounded-card-sm shadow-medium bg-surface p-6 text-ink" style={{ fontSize: `${c.fontSizeScale * 100}%`, lineHeight: c.lineSpacing }}>
             <div className={`mb-4 pb-4 ${c.headerStyle === "boxed" ? "rounded-lg border p-4" : c.headerStyle === "underlined" ? "border-b-2" : "border-b"}`} style={{ borderColor: c.accentColor }}>
               <div className="font-semibold" style={{ color: c.accentColor, fontSize: "1.15em" }}>{de ? "Rechnung" : "Invoice"} RE-2026-001</div>
@@ -128,19 +153,19 @@ export default function TemplateEditorPage({ params }: { params: Promise<{ id: s
               <thead>
                 <tr className="border-b" style={{ borderColor: c.accentColor }}>
                   <th className={`text-left font-semibold ${cellPadding}`}>{de ? "Beschreibung" : "Description"}</th>
-                  {c.showQuantityColumn && <th className="text-right font-semibold">{de ? "Menge" : "Qty"}</th>}
-                  {c.showUnitPriceColumn && <th className="text-right font-semibold">{de ? "Preis" : "Price"}</th>}
-                  {c.showTaxColumn && <th className="text-right font-semibold">{de ? "MwSt." : "Tax"}</th>}
-                  <th className="text-right font-semibold">{de ? "Gesamt" : "Total"}</th>
+                  {c.showQuantityColumn && <th className="pl-3 text-right font-semibold whitespace-nowrap">{de ? "Menge" : "Qty"}</th>}
+                  {c.showUnitPriceColumn && <th className="pl-3 text-right font-semibold whitespace-nowrap">{de ? "Preis" : "Price"}</th>}
+                  {c.showTaxColumn && <th className="pl-3 text-right font-semibold whitespace-nowrap">{de ? "MwSt." : "Tax"}</th>}
+                  <th className="pl-3 text-right font-semibold whitespace-nowrap">{de ? "Gesamt" : "Total"}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="border-b border-line">
-                  <td className={cellPadding}>{de ? "Beispielleistung" : "Sample service"}</td>
-                  {c.showQuantityColumn && <td className="text-right tabular-nums">10</td>}
-                  {c.showUnitPriceColumn && <td className="text-right tabular-nums">100,00 €</td>}
-                  {c.showTaxColumn && <td className="text-right tabular-nums">19 %</td>}
-                  <td className="text-right tabular-nums">1.190,00 €</td>
+                  <td className={cellPadding}>{de ? "Beispiel\u00ADleistung" : "Sample service"}</td>
+                  {c.showQuantityColumn && <td className="pl-3 text-right whitespace-nowrap tabular-nums">10</td>}
+                  {c.showUnitPriceColumn && <td className="pl-3 text-right whitespace-nowrap tabular-nums">100,00 €</td>}
+                  {c.showTaxColumn && <td className="pl-3 text-right whitespace-nowrap tabular-nums">19 %</td>}
+                  <td className="pl-3 text-right whitespace-nowrap tabular-nums">1.190,00 €</td>
                 </tr>
               </tbody>
             </table>
@@ -159,7 +184,9 @@ export default function TemplateEditorPage({ params }: { params: Promise<{ id: s
         onClose={() => setShowDelete(false)}
         onConfirm={() => { deleteTemplateVariant(adapter, id); window.location.assign("/templates"); }}
         title={t(language, "templates.deleteTitle")}
-        description={t(language, "templates.deleteDescription")}
+        description={de
+          ? `Die Variante verschwindet aus der Auswahl.${usedIn === 1 ? " Das Dokument, das sie verwendet, behält seine Einstellungen." : usedIn > 1 ? ` Die ${usedIn} Dokumente, die sie verwenden, behalten ihre Einstellungen.` : ""}`
+          : t(language, "templates.deleteDescription")}
         confirmLabel={t(language, "actions.delete")}
         cancelLabel={t(language, "common.cancel")}
         warningLabel={t(language, "common.cannotUndo")}

@@ -164,11 +164,49 @@ test('createQuote: lands in quotes only, open, valid for 30 days, with quote wor
 test('createQuote works on data from before 1.3 that has no quotes collection at all', () => {
   const env = setup();
   assert.deepEqual(env.initial.quotes, []);
-  env.store.createQuote(env.storage);
+  const first = env.store.createQuote(env.storage);
+  env.store.updateInvoice(env.storage, first.id, (quote) => ({ ...quote, notesText: 'Besprochen am Telefon' }), 'quotes');
   env.store.createQuote(env.storage);
   assert.equal(env.data().quotes.length, 2);
   assert.notEqual(env.data().quotes[0].id, env.data().quotes[1].id);
   env.assertValid();
+});
+
+test('„Neue Rechnung“ and „Neues Angebot“ open a blank draft nobody typed into again instead of adding another', () => {
+  const env = setup();
+  const first = env.store.createInvoice(env.storage);
+  assert.equal(env.documents.isUntouchedDraft(first), true);
+  const again = env.store.createInvoice(env.storage);
+  assert.equal(again.id, first.id, 'the untouched draft is reused');
+  assert.equal(env.data().invoices.length, 1);
+  assert.equal(again.invoiceDate, env.date.todayLocalISO());
+  // Anything entered makes it work: the next one is a new draft, the edited one stays as it is.
+  env.store.updateInvoice(env.storage, first.id, (invoice) => ({ ...invoice, lineItems: invoice.lineItems.map((item) => ({ ...item, description: 'Wartung' })) }));
+  const edited = env.store.getInvoice(env.storage, first.id);
+  assert.equal(env.documents.isUntouchedDraft(edited), false);
+  const next = env.store.createInvoice(env.storage);
+  assert.notEqual(next.id, first.id);
+  assert.equal(env.data().invoices.length, 2);
+  assert.equal(env.store.getInvoice(env.storage, first.id).lineItems[0].description, 'Wartung');
+  // The same for quotes.
+  const quote = env.store.createQuote(env.storage);
+  assert.equal(env.store.createQuote(env.storage).id, quote.id);
+  assert.equal(env.data().quotes.length, 1);
+  env.assertValid();
+});
+
+test('isUntouchedDraft: only a draft with no input at all, never one that was saved again or carries content', () => {
+  const env = setup();
+  const blank = env.store.createInvoice(env.storage);
+  const { isUntouchedDraft } = env.documents;
+  assert.equal(isUntouchedDraft(blank), true);
+  assert.equal(isUntouchedDraft({ ...blank, updatedAt: '2099-01-01T00:00:00.000Z' }), false, 'saved after creation');
+  assert.equal(isUntouchedDraft({ ...blank, invoiceNumber: '2026-001' }), false, 'issued');
+  assert.equal(isUntouchedDraft({ ...blank, customerId: 'c1' }), false, 'customer chosen');
+  assert.equal(isUntouchedDraft({ ...blank, recipient: { ...blank.recipient, name: 'Muster GmbH' } }), false, 'recipient typed');
+  assert.equal(isUntouchedDraft({ ...blank, lineItems: [{ ...blank.lineItems[0], unitPrice: 10 }] }), false, 'price entered');
+  assert.equal(isUntouchedDraft({ ...blank, notesText: 'Hinweis' }), false, 'note');
+  assert.equal(isUntouchedDraft({ ...blank, sourceQuoteId: 'q1' }), false, 'from a quote');
 });
 
 test('quotes are edited through updateInvoice/upsertInvoice with the "quotes" collection and never leak into invoices', () => {

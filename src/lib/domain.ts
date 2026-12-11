@@ -35,6 +35,18 @@ export type Customer = {
   notes?: string;
   /** § 13b UStG: invoices to this customer shift the VAT liability to the recipient. */
   reverseCharge?: boolean;
+  /**
+   * How this customer receives invoices (since 1.5.1, all optional; missing = as before). The country is stated, never
+   * guessed from free text: ISO 3166-1 alpha-2, missing = read from the address lines as before.
+   */
+  countryCode?: string;
+  /** Output for new invoices to this customer; missing = suggested from the data (Leitweg-ID → XRechnung, otherwise ZUGFeRD). */
+  preferredOutput?: "zugferd" | "xrechnung" | "pdf";
+  /** Electronic address for the e-invoice (BT-49) when it is not the e-mail, with its scheme (EAS code, e.g. EM, 0204). */
+  einvoiceAddress?: string;
+  einvoiceAddressScheme?: string;
+  /** Payment term for this customer in days; missing = the default from the settings. */
+  paymentTermDays?: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -275,6 +287,9 @@ export type EInvoiceParty = {
   taxId?: string;
   contactName?: string;
   contactPhone?: string;
+  /** Further address lines (BT-51/BT-163, BT-164/BT-165) when the address has more than street, postal code and city. */
+  addressLine2?: string;
+  addressLine3?: string;
 };
 
 export type EInvoiceDetails = {
@@ -290,6 +305,24 @@ export type EInvoiceDetails = {
   taxExemptionReason?: string;
   taxCategory?: "S" | "Z" | "E" | "AE" | "K" | "G" | "O";
   unitCodes?: Record<string, string>; // item id -> UNECE Rec20 code, e.g. C62/HUR
+  /** Output chosen for this invoice when it is finished (since 1.5). Missing: suggested from the data (Leitweg-ID → XRechnung, otherwise ZUGFeRD). */
+  output?: "zugferd" | "xrechnung" | "pdf";
+  /** The customer's order number for this invoice (BT-13, since 1.5.1); belongs to one purchase, never to the profile. */
+  orderReference?: string;
+};
+
+/**
+ * What a document took over from a customer profile, field by field, when it was taken over (since 1.5.1). A value
+ * still equal to the one taken over was not edited by hand; a profile value that differs from it changed later. Kept
+ * when the link to the customer is removed with „Angaben behalten“, so the values can still be named as that
+ * customer's. Never used for issued documents' amounts.
+ */
+export type RecipientSource = {
+  customerId: string;
+  /** The customer's name at the time, for messages after the link was removed. */
+  customerName: string;
+  takenAt: string;
+  values: Record<string, string>;
 };
 
 /** "advance" = Abschlagsrechnung, "final" = Schlussrechnung that deducts earlier advance invoices. */
@@ -333,6 +366,8 @@ export type Invoice = {
   sender: PartyDetails;
   recipient: PartyDetails;
   customerId?: string; // link to customer directory
+  /** What was taken over from the customer profile (since 1.5.1, see `RecipientSource`). */
+  recipientSource?: RecipientSource;
 
   lineItems: InvoiceLineItem[];
 
@@ -402,6 +437,15 @@ export type Invoice = {
   convertedInvoiceId?: string;
   sourceQuoteId?: string;
 
+  // ── Optional field added in 1.5; older documents do not have it and keep their amounts ──
+
+  /**
+   * How the VAT is computed. Missing: per line, rounded and summed (every document created before 1.5).
+   * 2: per tax rate on the net sum of that rate (EN 16931), so the E-Rechnung agrees to the cent. Set once when a
+   * document is created and never changed afterwards. Versions up to 1.4 ignore the field and compute per line.
+   */
+  calcVersion?: number;
+
   createdAt: string; // ISO
   updatedAt: string; // ISO
 };
@@ -448,12 +492,19 @@ export type AppSettings = {
   backgroundChoice?: AppBackgroundChoice;
   /** Text size of the app itself; printed documents are never affected. */
   uiScale?: UiScale;
+  /**
+   * The app's own backdrop (since 1.5.1): "standard" (white, as before) or "calm" (a quiet tinted page behind the
+   * white work surfaces). A new key, so older versions that check `backgroundChoice` keep reading the data.
+   */
+  appearance?: AppAppearance;
 
   /** Days between invoice date and due date for new invoices. */
   defaultPaymentTermDays?: number;
 };
 
 export type UiScale = "normal" | "large" | "xlarge";
+
+export type AppAppearance = "standard" | "calm";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Contractor declarations (Fachunternehmererklärung), one per construction project

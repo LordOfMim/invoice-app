@@ -1,5 +1,5 @@
 import { isFileRef } from "../../electron/file-refs.cjs";
-import type { DeclarationDefaults } from "@/lib/documents";
+import { DECLARATION_BODY_TEXT, type DeclarationDefaults } from "@/lib/documents";
 import type { AppSettings, FileRef, Invoice } from "@/lib/domain";
 import { getCurrentData } from "@/lib/storage/store";
 import type { StorageAdapter } from "@/lib/storage/types";
@@ -67,13 +67,36 @@ export function loadDeclarationDefaults(adapter: StorageAdapter, data: Installat
       signatureName: text("signatureName"),
       signatureImage: typeof record.signatureImage === "string" && record.signatureImage ? record.signatureImage : null,
       ...(isFileRef(record.signatureFile) ? { signatureFile: record.signatureFile } : {}),
+      ...(typeof record.bodyText === "string" && record.bodyText.trim() ? { bodyText: record.bodyText } : {}),
     };
   } catch {
     return EMPTY;
   }
 }
 
+/**
+ * The stored object after saving `defaults`: the keys `defaults` names are written (a key set to `undefined` is
+ * removed), every other stored key stays, including keys of other app versions. A declaration text that is empty or
+ * the standard text is not remembered, so a later change of the standard reaches the user.
+ */
+export function mergeDeclarationDefaults(stored: string | null, defaults: StoredDeclarationDefaults): Record<string, unknown> {
+  let previous: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = stored ? JSON.parse(stored) : null;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) previous = parsed as Record<string, unknown>;
+  } catch {
+    // Unreadable old value: nothing to keep.
+  }
+  const next: Record<string, unknown> = { ...previous };
+  for (const [key, value] of Object.entries(defaults)) {
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  if (typeof next.bodyText !== "string" || !next.bodyText.trim() || next.bodyText.trim() === DECLARATION_BODY_TEXT) delete next.bodyText;
+  return next;
+}
+
 /** Throws when the storage refuses the value; callers tell the user. */
 export function saveDeclarationDefaults(adapter: StorageAdapter, defaults: StoredDeclarationDefaults): void {
-  adapter.setItem(DECLARATION_DEFAULTS_KEY, JSON.stringify(defaults));
+  adapter.setItem(DECLARATION_DEFAULTS_KEY, JSON.stringify(mergeDeclarationDefaults(adapter.getItem(DECLARATION_DEFAULTS_KEY), defaults)));
 }

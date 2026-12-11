@@ -63,12 +63,15 @@ export function ExtrasTab({
   templateVariants,
   tags,
   kind = "invoice",
+  headingLevel = 2,
   language,
   locale,
   errors,
   save,
 }: {
   kind?: "invoice" | "quote";
+  /** Heading level of its sections (h3 inside the folded „Gestaltung und Texte“ of the invoice form). */
+  headingLevel?: 2 | 3;
   invoice: Invoice;
   templateVariants: TemplateVariant[];
   tags: Tag[];
@@ -105,7 +108,7 @@ export function ExtrasTab({
 
   return (
     <FormPage>
-      <FormSection id="layout" title={de ? "Vorlage und Logo" : "Template and logo"} description={de ? "So sieht das Dokument aus. Die Änderung ist sofort in der Vorschau zu sehen." : "How the document looks. Changes show in the preview right away."}>
+      <FormSection as={headingLevel === 3 ? "h3" : "h2"} id="layout" title={de ? "Vorlage und Logo" : "Template and logo"} description={de ? "So sieht das Dokument aus. Die Änderung ist sofort in der Vorschau zu sehen." : "How the document looks. Changes show in the preview right away."}>
         <Field label={t(language, "settings.defaultTemplate")}>
           <Select value={invoice.layout.templateId} onChange={(e) => setLayout({ templateId: e.target.value as InvoiceTemplateId, templateVariantId: undefined, customization: undefined })}>
             <option value="classic">Classic</option>
@@ -187,7 +190,7 @@ export function ExtrasTab({
         )}
       </FormSection>
 
-      <FormSection id="fusszeile" title={de ? "Fußzeile" : "Footer"} description={de ? "Kleine Fußzeile am Seitenende, links und rechts aufgeteilt. Steuernummer und Bankverbindung aus den Einstellungen stehen automatisch darunter." : "Small footer at the bottom of each page, split left and right."}>
+      <FormSection as={headingLevel === 3 ? "h3" : "h2"} id="fusszeile" title={de ? "Fußzeile" : "Footer"} description={de ? "Kleine Fußzeile am Seitenende, links und rechts aufgeteilt. Steuernummer und Bankverbindung aus den Einstellungen stehen automatisch darunter." : "Small footer at the bottom of each page, split left and right."}>
         <Field label={de ? "Links" : "Left"}>
           <Textarea rows={4} value={invoice.footerLeftText || ""} placeholder={de ? "z. B. Geschäftsführer, Handelsregister" : "e.g. managing director"} onChange={(e) => save({ ...invoice, footerLeftText: e.target.value })} />
         </Field>
@@ -196,7 +199,7 @@ export function ExtrasTab({
         </Field>
       </FormSection>
 
-      <FormSection id="texte" title={isQuote ? "Texte auf dem Angebot" : de ? "Texte auf der Rechnung" : "Texts on the invoice"} description={de ? "Alle Überschriften und Bezeichnungen, die auf dem Dokument stehen." : "All headings and labels printed on the document."}>
+      <FormSection as={headingLevel === 3 ? "h3" : "h2"} id="texte" title={isQuote ? "Texte auf dem Angebot" : de ? "Texte auf der Rechnung" : "Texts on the invoice"} description={de ? "Alle Überschriften und Bezeichnungen, die auf dem Dokument stehen." : "All headings and labels printed on the document."}>
         {textFields.map(([key, label]) => (
           <Field key={key} label={label}>
             <Input value={invoice.texts[key] ?? ""} onChange={(e) => save((prev) => ({ ...prev, texts: { ...prev.texts, [key]: e.target.value } }))} />
@@ -204,7 +207,7 @@ export function ExtrasTab({
         ))}
       </FormSection>
 
-      <FormSection id="waehrung" title={t(language, "invoices.currency")} description={t(language, "invoices.multiCurrencyNote")}>
+      <FormSection as={headingLevel === 3 ? "h3" : "h2"} id="waehrung" title={t(language, "invoices.currency")} description={t(language, "invoices.multiCurrencyNote")}>
         <Field label={t(language, "invoices.currency")} id={fieldId("currency")} error={errors.currency}>
           <Select value={invoice.currency ?? "EUR"} onChange={(e) => save({ ...invoice, currency: e.target.value })}>
             {CURRENCIES.map((cur) => <option key={cur.code} value={cur.code}>{cur.code} ({cur.symbol}), {de ? cur.de : cur.en}</option>)}
@@ -222,7 +225,7 @@ export function ExtrasTab({
         )}
       </FormSection>
 
-      <FormSection id="schlagwoerter" title={de ? "Schlagwörter" : "Tags"} description={t(language, "tags.assignToInvoice")} columns={1}>
+      <FormSection as={headingLevel === 3 ? "h3" : "h2"} id="schlagwoerter" title={de ? "Schlagwörter" : "Tags"} description={t(language, "tags.assignToInvoice")} columns={1}>
         {assigned.length > 0 && (
           <ul className="flex flex-wrap gap-2">
             {assigned.map((tagId) => {
@@ -257,7 +260,7 @@ export function ExtrasTab({
         )}
       </FormSection>
 
-      <FormSection id="anhaenge" title={t(language, "invoices.attachments")} description={t(language, "invoices.attachmentsNote")} columns={1}>
+      <FormSection as={headingLevel === 3 ? "h3" : "h2"} id="anhaenge" title={t(language, "invoices.attachments")} description={t(language, "invoices.attachmentsNote")} columns={1}>
         {(invoice.attachments ?? []).length > 0 && (
           <Card>
             {(invoice.attachments ?? []).map((attachment) => (

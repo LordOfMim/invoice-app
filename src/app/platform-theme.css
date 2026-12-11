@@ -1,42 +1,54 @@
 /*
- * Helferlein design tokens after the Palermo design system (public documentation at
- * palermo.tryprofound.com/docs, read Nov 2026). Palermo is not published as a package, so the values below are
- * rebuilt from its documented tokens; the token NAMES are the ones the app already used, so pages and recipes keep
- * their classes. Mapping and the deliberate deviations (text contrast, control heights, focus ring) are listed in
- * docs/design-reference.md. Tailwind's default palette stays available because the unchanged print templates use it;
- * product UI uses only the tokens below.
+ * Helferlein design tokens: the Overwatch light design (HumaifyID, Overwatch commit 9311184) carried over to a local
+ * invoicing app for a small trade business. Calm light surfaces, hairlines instead of boxes, hierarchy from a few text
+ * steps, colour only for meaning. The token NAMES are the ones the app has always used (`ink`, `surface`, `line` …), so
+ * every page keeps its classes; the values, the larger type scale and the layout measures are new. Mapping to the
+ * Overwatch roles and the deliberate deviations are listed in docs/design-reference.md. Tailwind's default palette
+ * stays available because the unchanged print templates use it; product UI uses only the tokens below.
  */
 
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  /* Fonts: Inter variable (bundled, SIL OFL) and Roboto Mono for figures in code position. */
+  /* Fonts: macOS system font (globals.css puts it first), bundled Inter elsewhere, Roboto Mono for machine values. */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-roboto-mono), ui-monospace, "SF Mono", monospace;
   --font-serif: Georgia, "Times New Roman", serif;
 
   /*
-   * Text. Palermo: text-primary #18181a, secondary #787878, tertiary #969696, quaternary #b4b4b4.
-   * Deviation: running secondary copy uses #636363 (6:1 on white) instead of #787878 (4.4:1), because the app is
-   * read by older users; #787878 remains for quiet marks next to a label.
+   * Breakpoint of the frame: from 60rem (960px) the sidebar stands; below it the navigation opens as a sheet. Chosen
+   * below the 1024px minimum window, so a minimum-size window on Windows (inner width about 1008px) keeps the sidebar.
+   */
+  --breakpoint-shell: 60rem;
+
+  /* Measures: reading width for text and forms, work width for lists and tables. */
+  --container-reading: 46rem;
+  --container-form: 55rem;
+  --container-work: 75rem;
+
+  /*
+   * Text (Overwatch text-primary … quaternary). Running secondary text stays at #636363 (6:1 on white) because the app
+   * is read by older users; #787878 only for quiet marks next to a label; placeholders at 3.5:1.
    */
   --color-ink: #18181a;
   --color-ink-secondary: #636363;
-  --color-ink-body: #636363;
+  --color-ink-body: #4f4f52;
   --color-ink-muted: #636363;
   --color-ink-soft: #787878;
-  --color-ink-faint: #969696;
+  --color-ink-faint: #8a8a8a;
   --color-ink-disabled: #b4b4b4;
 
-  /* Backgrounds: bg-primary, bg-sidebar/bg-secondary, bg-tertiary (hover, selected), bg-secondary. */
+  /* Surfaces: base, the sidebar rail, recessed areas (bg-secondary), filled controls and hover (bg-tertiary), selected. */
   --color-surface: #ffffff;
-  --color-surface-rail: #fafafa;
-  --color-surface-muted: #f5f5f5;
-  --color-surface-subtle: #fafafa;
-  --color-surface-selected: #f1f1f1;
-  --color-surface-pressed: #e8e8e8;
+  --color-surface-rail: #f9f9f9;
+  --color-surface-subtle: #f9f9fa;
+  --color-surface-muted: #f3f3f4;
+  --color-surface-selected: #ececed;
+  --color-surface-pressed: #e5e5e6;
+  /* The page behind the work (body, frame, header, sticky bars): white in „Standard“, see „Ruhig“ below. */
+  --color-page: #ffffff;
 
-  /* Lines: fill-quaternary for dividers, fill-tertiary for the strong edge. */
+  /* Lines: one hairline colour (stroke-primary) and a stronger one only for axes, thresholds and marks. */
   --color-line: #e8e8e8;
   --color-line-control: #e8e8e8;
   --color-line-input: #e8e8e8;
@@ -44,45 +56,49 @@
   --color-line-strong: #d4d4d8;
   --color-line-dot: #d4d4d8;
 
-  /* Fills */
+  /* The one filled action: near-black. */
   --color-fill: #18181a;
   --color-fill-hover: #2c2c2e;
 
-  /* Palette: blue base / emphasis */
+  /*
+   * Colour language (Overwatch „Farbsprache“): green paid/done, amber waiting for you or due soon, red overdue/error,
+   * blue planned or waiting at the customer, grey neutral (draft). Base hue for dots and bars, `-ink` (emphasis) for
+   * text, `-line` and `-tint` for tinted areas. Orange is not used.
+   */
+  --color-info: oklch(62.3% 0.214 259.815);
+  --color-info-ink: oklch(45% 0.175 262);
+  --color-info-line: oklch(91% 0.04 255);
+  --color-info-tint: oklch(96.8% 0.016 254.6);
   --color-accent-blue: oklch(62.3% 0.214 259.815);
-  --color-link: oklch(41.214% 0.17348 265.122);
+  --color-link: oklch(45% 0.175 262);
   --color-brand: oklch(62.3% 0.214 259.815);
-  --color-info-line: oklch(94.2% 0.028 255.34);
-  --color-info-tint: oklch(97% 0.014 254.604);
 
-  /* Former step hues, mapped to the Palermo palette */
+  --color-warn: oklch(76.9% 0.188 70.08);
+  --color-warn-ink: oklch(47.3% 0.137 46.201);
+  --color-warn-line: oklch(91% 0.07 90);
+  --color-warn-tint: oklch(97.6% 0.03 95);
+
+  --color-success: oklch(62.695% 0.18045 148.232);
+  --color-success-ink: oklch(39.3% 0.095 152.535);
+  --color-success-line: oklch(90% 0.06 156.8);
+  --color-success-tint: oklch(96.9% 0.025 154.9);
+
+  /* Red: `danger` base for marks, `danger-ink` for text, `danger-solid` carries white button text at 5:1. */
+  --color-danger: oklch(63.7% 0.237 25.331);
+  --color-danger-ink: oklch(44.4% 0.177 26.899);
+  --color-danger-solid: oklch(55% 0.22 26.5);
+  --color-danger-line: oklch(91.5% 0.04 17.6);
+  --color-danger-tint: oklch(97.1% 0.013 17.38);
+
+  /* Neutral tinted area (draft, cancelled). */
+  --color-neutral-tint: #f1f1f2;
+
+  /* Former step hues, kept for old classes. */
   --color-step-ask: oklch(62.3% 0.214 259.815);
   --color-step-action: oklch(76.9% 0.188 70.08);
   --color-step-if: oklch(70.5% 0.213 47.604);
   --color-step-tell: oklch(62.3% 0.214 259.815);
   --color-step-say: oklch(62.695% 0.18045 148.232);
-
-  /* Amber: base / emphasis / border / muted fill */
-  --color-warn: oklch(76.9% 0.188 70.08);
-  --color-warn-ink: oklch(47.3% 0.137 46.201);
-  --color-warn-line: oklch(94.011% 0.05289 96.769);
-  --color-warn-tint: oklch(98.7% 0.022 95.277);
-
-  /* Green */
-  --color-success: oklch(62.695% 0.18045 148.232);
-  --color-success-ink: oklch(39.3% 0.095 152.535);
-  --color-success-line: oklch(92.774% 0.06064 156.846);
-  --color-success-tint: oklch(96.861% 0.02956 154.903);
-
-  /*
-   * Red. `danger` is the palette base (marks, edges), `danger-ink` the emphasis step for text. Deviation:
-   * `danger-solid` carries white button text at 5:1; the palette base reaches only 3.9:1.
-   */
-  --color-danger: oklch(63.7% 0.237 25.331);
-  --color-danger-ink: oklch(44.4% 0.177 26.899);
-  --color-danger-solid: oklch(55% 0.22 26.5);
-  --color-danger-line: oklch(94.5% 0.027 17.633);
-  --color-danger-tint: oklch(97.1% 0.013 17.38);
 
   /* shadcn-compat semantic aliases */
   --color-background: #ffffff;
@@ -93,19 +109,22 @@
   --color-popover-foreground: #18181a;
   --color-primary: #18181a;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #f5f5f5;
+  --color-secondary: #f3f3f4;
   --color-secondary-foreground: #18181a;
-  --color-muted: #fafafa;
+  --color-muted: #f9f9fa;
   --color-muted-foreground: #636363;
-  --color-accent: #f5f5f5;
+  --color-accent: #f3f3f4;
   --color-accent-foreground: #18181a;
   --color-destructive: oklch(55% 0.22 26.5);
   --color-border: #e8e8e8;
   --color-input: #e8e8e8;
-  /* Deviation: keyboard focus keeps a visible blue ring; Palermo's own 3px halo (5% black) is too faint to find. */
-  --color-ring: oklch(62.3% 0.214 259.815);
+  /*
+   * Keyboard focus: a 2px ring in a strong system blue at full strength (globals.css lifts the `/50` the classes ask
+   * for), 5:1 on white. Overwatch uses ink; Helferlein keeps the macOS focus colour (deviation 3).
+   */
+  --color-ring: oklch(55% 0.2 260);
 
-  /* Radii from the Palermo scale (4, 6, 8, 10, 12, 16, rounded). */
+  /* Radii (4, 6, 8 for controls and rows, 10, 12 for cards, menus and dialogs, 16, round). */
   --radius-micro: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -115,76 +134,108 @@
   --radius-pill: 10000px;
 
   /*
-   * Elevation. Every shadow carries its own 1px edge, so a surface with a shadow gets no border.
-   * low: controls and plates; medium: cards; high: menus, dialogs.
+   * Elevation. Every shadow carries its own 1px edge, so a surface with a shadow gets no border. Shadows carry only
+   * what lies above the page: low for controls, medium for a card, high for menus, popovers and dialogs.
    */
   --shadow-edge: 0 0 0 1px rgb(0 0 0 / 0.05);
-  --shadow-low: 0 1px 2px 0 rgb(0 0 0 / 0.02), 0 2px 4px 0 rgb(0 0 0 / 0.02), 0 0 0 1px rgb(0 0 0 / 0.05);
-  --shadow-low-hover: 0 1px 2px 0 rgb(0 0 0 / 0.02), 0 2px 4px 0 rgb(0 0 0 / 0.02), 0 0 0 1px #ebebeb, 0 0 0 1px rgb(0 0 0 / 0.05);
-  /* Deviation: text fields carry a slightly stronger edge (9% instead of 5%) so they are easy to find. */
-  --shadow-control: 0 1px 2px 0 rgb(0 0 0 / 0.02), 0 2px 4px 0 rgb(0 0 0 / 0.02), 0 0 0 1px rgb(0 0 0 / 0.09);
-  --shadow-medium: 0 4px 4px 0 rgb(0 0 0 / 0.02), 0 4px 80px 8px rgb(0 0 0 / 0.02), 0 0 0 1px rgb(0 0 0 / 0.05);
-  --shadow-high: 0 4px 5px 0 rgb(0 0 0 / 0.02), 0 8px 32px 0 rgb(0 0 0 / 0.05), 0 0 0 1px rgb(0 0 0 / 0.05);
+  --shadow-low: 0 1px 2px 0 rgb(0 0 0 / 0.03), 0 2px 4px 0 rgb(0 0 0 / 0.02), 0 0 0 1px rgb(0 0 0 / 0.07);
+  --shadow-low-hover: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 2px 4px 0 rgb(0 0 0 / 0.03), 0 0 0 1px rgb(0 0 0 / 0.1);
+  /* Text fields carry a slightly stronger edge (10 %) so they are easy to find. */
+  --shadow-control: 0 1px 2px 0 rgb(0 0 0 / 0.03), 0 0 0 1px rgb(0 0 0 / 0.1);
+  --shadow-medium: 0 4px 4px 0 rgb(0 0 0 / 0.02), 0 4px 80px 8px rgb(0 0 0 / 0.02), 0 0 0 1px rgb(0 0 0 / 0.06);
+  --shadow-high: 0 4px 6px 0 rgb(0 0 0 / 0.03), 0 12px 32px 0 rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.06);
 
   /*
-   * Type scale. Palermo steps: micro 10/14, mini 12/16, small 13/18 (product default), regular 14/20,
-   * title-mini 18/24, title-small 24/32, title-regular 28/32. The app's step names map onto them; `2xl` (16/24)
-   * is the one step outside the scale, kept so inputs on touch screens do not trigger the iOS zoom.
+   * Type scale, one step larger than Overwatch's product default, because the app is read at arm's length by older
+   * users („größer“). Step names are the app's; roles in brackets:
+   *   3xs/2xs 11/14 (micro marks), xs/sm 13/18 (badges, labels on small marks), md/base 14/20 (secondary text, labels,
+   *   column heads), lg/xl 15/22 (body, cells, controls), 2xl 17/24 (row titles, touch inputs), title 20/26 (section
+   *   title, key figure), display 28/34 (page title), display-xl 34/40 (the one big number).
    */
-  --text-3xs: 10px;
+  --text-3xs: 11px;
   --text-3xs--line-height: 14px;
-  --text-2xs: 10px;
+  --text-2xs: 11px;
   --text-2xs--line-height: 14px;
-  --text-xs: 12px;
-  --text-xs--line-height: 16px;
-  --text-sm: 12px;
-  --text-sm--line-height: 16px;
-  --text-md: 13px;
-  --text-md--line-height: 18px;
-  --text-base: 13px;
-  --text-base--line-height: 18px;
-  --text-lg: 14px;
-  --text-lg--line-height: 20px;
-  --text-xl: 14px;
-  --text-xl--line-height: 20px;
-  --text-2xl: 16px;
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-md: 14px;
+  --text-md--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 15px;
+  --text-lg--line-height: 22px;
+  --text-xl: 15px;
+  --text-xl--line-height: 22px;
+  --text-2xl: 17px;
   --text-2xl--line-height: 24px;
-  --text-title: 18px;
-  --text-title--line-height: 24px;
-  --text-display: 24px;
-  --text-display--line-height: 32px;
-  --text-display-xl: 28px;
-  --text-display-xl--line-height: 32px;
+  --text-title: 20px;
+  --text-title--line-height: 26px;
+  --text-display: 28px;
+  --text-display--line-height: 34px;
+  --text-display-xl: 34px;
+  --text-display-xl--line-height: 40px;
 
-  /* Tracking: body text is not tracked; titles sit at -0.25px; caps labels keep a little air. */
+  /* Tracking: body text is not tracked; titles sit a little tighter, the large steps tighter still. */
   --tracking-caps: 0.02em;
   --tracking-snug: 0em;
   --tracking-loose: 0em;
-  --tracking-title: -0.25px;
+  --tracking-title: -0.01em;
+  --tracking-display: -0.02em;
 
-  /* Motion: entries arrive on a strong ease-out (quint), exits are shorter. Drawers use a softer curve. */
+  /* Motion: entries on a strong ease-out (quint), exits shorter; drawers on a softer curve. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+/*
+ * Darstellung „Ruhig“ (Einstellungen → Allgemein → Darstellung, since 1.5.1; docs/design-reference.md): the page
+ * behind the work turns a quiet warm grey, the work surfaces (cards, fields, menus, dialogs, the PDF) stay white and
+ * stand out. Hover, recessed and selected tones and the hairline step down with the page so they still read; the
+ * quiet text step is a little darker to keep 4.5:1 on the grey. „Standard“ keeps every value above.
+ */
+:root[data-appearance="calm"] {
+  --color-page: #f5f5f3;
+  --color-surface-rail: #eeeeeb;
+  --color-surface-subtle: #f0f0ed;
+  --color-surface-muted: #ebebe8;
+  --color-surface-selected: #e4e4e1;
+  --color-surface-pressed: #dcdcd9;
+  --color-neutral-tint: #e8e8e5;
+  --color-line: #e2e2de;
+  --color-ink-soft: #6e6e6e;
+}
+
+/* Frame measures (docs/design-reference.md, „Rahmen“). */
+:root {
+  --shell-sidebar: 16rem;
+  --shell-header: 3.5rem;
+  --page-inline: 1.25rem;
+}
+
+@media (width >= 60rem) {
+  :root {
+    --page-inline: 2rem;
+  }
+}
+
 @layer base {
   * {
     border-color: var(--color-line);
-    outline-color: --alpha(var(--color-ring) / 50%);
+    outline-color: var(--color-ring);
   }
 
-  /* The TopBar is sticky: anchor jumps and focus scrolling stop below it
-     (48px bar + breathing room) instead of hiding targets underneath. */
+  /* The header bar is sticky: anchor jumps and focus scrolling stop below it (56px bar + 16px air). */
   html {
-    scroll-padding-top: 5rem;
+    scroll-padding-top: calc(var(--shell-header) + 1rem);
   }
 
-  /* Mobile chrome adds a 44px menu row below the 48px TopBar. */
-  @media (width < 64rem) {
-    html {
-      scroll-padding-top: 7rem;
-    }
+  /* The invoice workspace's task bar sticks under the header in every window size; --task-bar is its measured
+     height (one row, plus the message line while one is shown). */
+  html:has(.invoice-task-bar) {
+    scroll-padding-top: calc(var(--shell-header) + var(--task-bar, 3.5rem) + 1.25rem);
   }
 
   body {

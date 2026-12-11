@@ -1,6 +1,6 @@
 # Helferlein: macOS upgrade and local data
 
-The application ID (`com.invoiceapp.desktop`), product name (`Helferlein`), data key (`invoice-app:v1`), electron-store name (`invoice-app-data`) and existing encryption configuration are unchanged. The expected default macOS data location remains `~/Library/Application Support/Helferlein/invoice-app-data.json`; this path follows the unchanged Electron app identity and has not been certified on the user’s physical Mac. No login, network connection or external Node installation is required by the packaged runtime.
+The application ID (`com.invoiceapp.desktop`), product name (`Helferlein`), data key (`invoice-app:v1`), electron-store name (`invoice-app-data`) and existing encryption configuration are unchanged. The data folder is named after the package name `invoice-app` (Electron uses `productName` only when it is a top-level field of the packaged `package.json`, which it is not), so the expected macOS data location is `~/Library/Application Support/invoice-app/invoice-app-data.json` (since 1.5 the SQLite database `helferlein-data.sqlite` beside it). The packaged Linux builds of 1.4.0 and 1.4.1 were observed writing to `~/.config/invoice-app`; the macOS path follows the same rule but has not been certified on the user’s physical Mac. The app shows the actual folder under Datensicherung. Never add a top-level `productName` to `package.json`: it would move the data folder and existing data would no longer be found. No login, network connection or external Node installation is required by the packaged runtime.
 
 Before the first store initialization in a new app version, the existing encrypted file is copied unchanged to `invoice-app-data.before-<version>.json` in the same directory. A complete temporary copy is flushed and published exclusively; an existing version backup is never overwritten. A failure to create the first backup stops startup before defaults or migrations can write.
 
@@ -18,14 +18,25 @@ Import success and automatic reload require successful persistence and flush. Be
 
 The checked-in synthetic fixture in `tests/runtime/fixtures/legacy-ae06259/` was generated using the historical `ae06259` initialization and actual electron-store 11.0.2 / Conf 15.0.2 encryption, with only the Electron OS environment stubbed. Its manifest records source, payload and ciphertext hashes. Integration tests decrypt that file, retain all seven collections, perform an unrelated settings edit, reopen and export, and confirm that the untouched last-good copy is still readable in the old format. Corrupt ciphertext, unsupported schema and invalid nested collections are tested without altering source bytes. A separate native Linux-Electron smoke (`node scripts/run-electron.mjs tests/native`) exercises the production preload, actual worker, immediate-close persistence, failed-close veto and retry. Neither proves the physical Mac upgrade. Measurements and failure guarantees are documented in [offline-performance.md](offline-performance.md).
 
+## SQLite database (1.5)
+
+From 1.5 the desktop app stores its data in `helferlein-data.sqlite` in the same folder; the key is wrapped by Electron
+`safeStorage` (macOS Keychain item of the app) and stored as `helferlein-data.key`. On the first start the encrypted
+`invoice-app-data.json` is copied byte-for-byte to `migration/<timestamp>-<sha8>/` and verified, the database is built in a
+temporary file, read back completely and compared, then published by rename; only afterwards the old file is replaced by a
+marker that 1.4.x rejects without writing. Details, failure codes and manual recovery: [storage-sqlite.md](storage-sqlite.md).
+Keychain access depends on the code signature: an unsigned or differently signed build may ask for Keychain access or fail
+to unwrap the key; startup then stops with an explanation and changes nothing. This has not been verified on the user’s Mac.
+
 ## Release verification on real Macs
 
 Before releasing an upgrade, test both Intel and Apple Silicon DMGs on supported macOS:
 
-1. With the old app closed, copy the entire `~/Library/Application Support/Helferlein` folder to a safe location. Never test migration on the only copy of customer data.
+1. With the old app closed, copy the entire `~/Library/Application Support/invoice-app` folder to a safe location (check the folder shown in the app first; if an older install used `~/Library/Application Support/Helferlein`, copy that one as well). Never test migration on the only copy of customer data.
 2. Install the new app over the old one. Verify invoices, customers, products, attachments, logos, settings, recurring invoices, credits and templates against the old version. After the first start, `attachments/` must contain the former attachments and logos (each file name is the SHA-256 of its content), the data file must have shrunk accordingly, and saved attachments must be identical to the originals.
 3. Disable the network. Open, edit, export and import invoices, restart, and verify the last edit after closing immediately while typing.
 4. Close the last window and reopen from the Dock; check standard macOS edit shortcuts and menus. A second launch should focus the existing instance.
 5. Test disk-write failure on a disposable profile: error must be visible and normal close must preserve the pending snapshot. Test corrupt JSON/encrypted data and unsupported schema using copies only: startup must stop, without creating empty data over the original.
 6. Verify JSON import creates a recovery copy, then test invalid JSON and malformed collections. Check that documents and settings are unchanged after a rejected import. Save a ZIP backup, restore it into an empty data folder and check that logos and attachments are back; restore a JSON backup from an older version as well.
 7. Confirm server binds only to 127.0.0.1, no remote requests are required, and startup succeeds with no system Node installation. Check packaging, macOS signing/notarization and Gatekeeper separately; CI building a DMG alone does not certify these.
+8. 1.5 and later: after the first start, check `migration/` (byte-identical copy of the old data file, manifest with SHA-256), `helferlein-data.sqlite`, `helferlein-data.key`, the storage line on the Backup page (database, Keychain) and that a restart opens the same data without a Keychain prompt. Then install 1.4.1 over it on a copy: it must refuse the folder without changing a file. Export a backup from 1.5 and import it into 1.4.1 on a separate copy.

@@ -1,0 +1,13 @@
+{
+  "senderAddress": "Muster Haustechnik GmbH · Musterstraße 12 · 12345 Musterstadt",
+  "recipientName": "",
+  "recipientAddress": "",
+  "kommission": "",
+  "signatureName": "Erika Mustermann, Geschäftsführerin",
+  "signatureImage": null,
+  "signatureFile": {
+    "id": "46d1b6229365e42e3520d4ba82a5857861f2650753fb7c6f5df8ca93ea7bfa72",
+    "type": "image/png",
+    "size": 27194
+  }
+}

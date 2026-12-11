@@ -39,6 +39,23 @@ function parseKositReport(report) {
   const assessment = report.match(/<rep:assessment>\s*<rep:accept>[\s\S]*?<\/rep:accept>\s*<\/rep:assessment>\s*<\/rep:report>\s*$/);
   return Boolean(assessment) && !/<rep:reject\b/.test(report);
 }
+const ENTITIES = { quot: '"', apos: "'", lt: '<', gt: '>', amp: '&' };
+/**
+ * The messages of a KoSIT report as { severity, message, code? }. Only for explaining a failure: the verdict comes from
+ * `parseKositReport` alone. Warnings count here too, because the release requires a verdict without any message.
+ */
+function kositMessages(report) {
+  const list = [];
+  for (const [, attributes, content] of String(report).matchAll(/<rep:message\b([^>]*)>([\s\S]*?)<\/rep:message>/g)) {
+    const message = content.replace(/<[^>]*>/g, '')
+      .replace(/&(?:#(\d+)|#x([0-9a-f]+)|(quot|apos|lt|gt|amp));/gi, (_, dec, hex, name) => dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : ENTITIES[name.toLowerCase()])
+      .replace(/\s+/g, ' ').trim();
+    const code = /\bcode="([^"]+)"/.exec(attributes)?.[1];
+    if (message) list.push({ severity: /\blevel="([^"]+)"/.exec(attributes)?.[1] ?? 'error', message, ...(code ? { code } : {}) });
+  }
+  return list;
+}
+const KOSIT_REJECTED = 'Die aktuelle KoSIT-Prüfung hat die XRechnung nicht freigegeben (Konfiguration 2026-08-31).';
 async function validateXRechnung(bytes, runtimeDir) {
   const directory = await verifyKosit(runtimeDir);
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'helferlein-kosit-'));
@@ -50,9 +67,12 @@ async function validateXRechnung(bytes, runtimeDir) {
     try {
       await run(java, ['-Djava.awt.headless=true', '-Xmx512m', '-jar', path.join(directory, 'validator.jar'), '-s', path.join(directory, 'configuration/scenarios.xml'), '-r', path.join(directory, 'configuration'), '-o', temporary, source], { cwd: temporary, timeout: 90000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
     } catch (error) { processError = error; }
-    const report = await fs.readFile(path.join(temporary, 'invoice-report.xml'), 'utf8');
-    if (processError || !parseKositReport(report)) throw new Error('Die aktuelle KoSIT-Prüfung hat die XRechnung nicht freigegeben (Konfiguration 2026-08-31).');
+    let report;
+    try { report = await fs.readFile(path.join(temporary, 'invoice-report.xml'), 'utf8'); }
+    catch { throw Object.assign(new Error(KOSIT_REJECTED), { validation: { messages: [] } }); }
+    // The messages only explain the rejection; they travel with the error to the translation in einvoice-validated.cjs.
+    if (processError || !parseKositReport(report)) throw Object.assign(new Error(KOSIT_REJECTED), { validation: { messages: kositMessages(report) } });
     return { valid: true, validator: 'KoSIT 1.6.3', configuration: pins.configurationVersion, schematron: pins.schematronVersion, artifactSha256: sha256(bytes) };
   } finally { await fs.rm(temporary, { recursive: true, force: true }); }
 }
-module.exports = { pins, sha256, configurationInventory, verifyKosit, parseKositReport, validateXRechnung };
+module.exports = { pins, sha256, configurationInventory, verifyKosit, parseKositReport, kositMessages, validateXRechnung };

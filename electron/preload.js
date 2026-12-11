@@ -310,6 +310,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveAttachment: (id, index) => ipcRenderer.invoke('mail-attachment-save', { id, index }),
     attachFiles: (held) => ipcRenderer.invoke('mail-attach-files', { held }),
     attachPrint: (filename) => ipcRenderer.invoke('mail-attach-print', { filename }),
+    attachStored: (files, held) => ipcRenderer.invoke('mail-attach-stored', { files, held }),
+    openExternalDraft: (message) => ipcRenderer.invoke('mail-external-draft', message),
     discardAttachments: (ids) => ipcRenderer.invoke('mail-attach-discard', { ids }),
     keepAttachments: (ids) => ipcRenderer.invoke('mail-attach-keep', { ids }),
     send: (message) => ipcRenderer.invoke('mail-send', message),

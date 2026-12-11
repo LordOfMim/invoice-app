@@ -152,7 +152,9 @@ test('dashboard credits retain their invoice association, totals and cash flow a
     creditNotes: [{ id: 'credit-1', linkedInvoiceId: base.id, amount: 10, creditNoteDate: '2026-10-03' }, { id: 'credit-2', linkedInvoiceId: 'invoice-2', amount: 20, creditNoteDate: '2026-10-03' }, { id: 'orphan', linkedInvoiceId: 'missing', amount: 99, creditNoteDate: '2026-10-03' }] }));
   store.primeDataCache(data); const stats = store.getDashboardStats(adapter());
   assert.equal(stats.unpaidTotal, 239); assert.equal(stats.collectionRate, 17); assert.equal(stats.invoiceCount, 2);
-  assert.equal(stats.revenueByMonth.find(month => month.month === '2026-10').revenue, 20);
+  // Cash flow counts money: 50 € received; the credit notes refund nothing because neither invoice was paid beyond
+  // what is left after its credit (wave-5 audit point 6; before, every credit note was subtracted: 50 − 10 − 20 = 20).
+  assert.equal(stats.revenueByMonth.find(month => month.month === '2026-10').revenue, 50);
 });
 
 test('the worker validator accepts legacy data without migration and rejects raw nonfinite commits', () => {

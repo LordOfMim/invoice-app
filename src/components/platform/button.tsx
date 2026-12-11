@@ -6,12 +6,12 @@ import { cn } from "./lib/cn";
 import { Spinner } from "./spinner";
 
 /*
- * Palermo button: 8px radius, 13px medium label, 150ms. Primary is the near-black fill with white text, secondary a
+ * Palermo button: 8px radius, medium label, 150ms. Primary is the near-black fill with white text, secondary a
  * white control whose edge comes from the low shadow (no border), ghost a transparent control, quiet Palermo's
  * "subtle", danger the destructive fill. Heights: sm 24, md 28 (Palermo regular), lg 38 (Palermo large).
  */
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-sans outline-none transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0",
+  "inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-sans outline-none transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -43,7 +43,10 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
-  /** Work in flight: disables the button and leads with a spinner. */
+  /**
+   * Work in flight: leads with a spinner and ignores further clicks. The button stays focusable (aria-disabled, not
+   * disabled), so the keyboard focus does not fall back to the page while the work runs.
+   */
   loading?: boolean;
 }
 
@@ -55,14 +58,21 @@ export function Button({
   loading = false,
   disabled,
   children,
+  onClick,
   ...props
 }: ButtonProps) {
   const Comp = asChild ? Slot : "button";
+  const busy = loading && !disabled;
   return (
     <Comp
       data-slot="button"
+      // Read by the shell: a visible filled action in the page turns the header's „Neue Rechnung“ secondary.
+      data-variant={variant ?? "secondary"}
       className={cn(buttonVariants({ variant, size }), className)}
-      disabled={loading ? true : disabled}
+      disabled={disabled}
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
+      onClick={busy ? (event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault() : onClick}
       {...props}
     >
       {/* Slot requires a single child — asChild callers own their content. */}

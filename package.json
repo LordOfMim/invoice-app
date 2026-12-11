@@ -1,7 +1,7 @@
 {
   "name": "invoice-app",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Helferlein – lokale Rechnungen und geprüfte E-Rechnungsexporte",
   "author": "Mika Hahn",
   "license": "MIT",
@@ -28,6 +28,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/runtime/*.test.cjs tests/einvoice/*.test.cjs",
     "test:mail": "node --test tests/mail/*.test.cjs",
+    "test:sqlite": "node --test tests/runtime/sqlite-*.test.cjs",
+    "test:native:sqlite": "node tests/native/sqlite-app.cjs",
     "check": "npm run typecheck && npm run lint && npm test",
     "einvoice:prepare": "node scripts/einvoice-prepare.mjs",
     "build:app": "next build && node scripts/prepare-electron-standalone.mjs"
@@ -143,6 +145,7 @@
     "electron-builder": "26.18.0",
     "eslint": "9.36.0",
     "eslint-config-next": "16.2.6",
+    "pdfjs-dist": "6.5.438",
     "png-to-ico": "3.0.1",
     "postcss": "8.5.32",
     "tailwindcss": "4.1.18",

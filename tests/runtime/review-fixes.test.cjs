@@ -71,7 +71,11 @@ test('drafts are no receivables in the key figures', () => {
 
 test('splitPostalAddress reads street, postal code, city and country from a free-text address', () => {
   assert.deepEqual(derived.splitPostalAddress('Hauptstraße 5\n10115 Berlin'), { street: 'Hauptstraße 5', postalCode: '10115', city: 'Berlin', countryCode: 'DE' });
-  assert.deepEqual(derived.splitPostalAddress('z. Hd. Frau Muster\nAm Hafen 9\n20457 Hamburg\nDeutschland'), { street: 'Am Hafen 9', postalCode: '20457', city: 'Hamburg', countryCode: 'DE' });
+  // 1.5.1: a further line is kept as address line 2 (BT-51) instead of being dropped.
+  assert.deepEqual(derived.splitPostalAddress('z. Hd. Frau Muster\nAm Hafen 9\n20457 Hamburg\nDeutschland'), { street: 'Am Hafen 9', addressLine2: 'z. Hd. Frau Muster', postalCode: '20457', city: 'Hamburg', countryCode: 'DE' });
+  // Audit N1: the street is the line with the house number, not the line right above the postal code.
+  assert.deepEqual(derived.splitPostalAddress('Genossenschaftsring 1–5\nHaus C, 3. Obergeschoss\n12349 Musterstadt'), { street: 'Genossenschaftsring 1–5', addressLine2: 'Haus C, 3. Obergeschoss', postalCode: '12349', city: 'Musterstadt', countryCode: 'DE' });
+  assert.deepEqual(derived.splitPostalAddress('Firma X\nAbteilung Y\nPostweg 3a\n12345 Ort'), { street: 'Postweg 3a', addressLine2: 'Firma X', addressLine3: 'Abteilung Y', postalCode: '12345', city: 'Ort', countryCode: 'DE' });
   assert.deepEqual(derived.splitPostalAddress('Ringstraße 1\nA-1010 Wien'), { street: 'Ringstraße 1', postalCode: '1010', city: 'Wien', countryCode: 'AT' });
   assert.deepEqual(derived.splitPostalAddress('Bahnhofstrasse 3\n8001 Zürich\nSchweiz'), { street: 'Bahnhofstrasse 3', postalCode: '8001', city: 'Zürich', countryCode: 'CH' });
   assert.deepEqual(derived.splitPostalAddress('Hauptstraße 5, 10115 Berlin'), { street: 'Hauptstraße 5', postalCode: '10115', city: 'Berlin', countryCode: 'DE' });

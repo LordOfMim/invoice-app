@@ -1,0 +1,42 @@
+[
+  {
+    "key": "logo",
+    "id": "9c61deb9b13cadc6378c0122755b94518f041bceaa76d7d010e156e99531ce93",
+    "type": "image/png",
+    "size": 19396,
+    "name": "logo-muster-haustechnik.png",
+    "usage": "settings.defaultLogoFile"
+  },
+  {
+    "key": "logoMono",
+    "id": "86fe5560e664990b888c8294857b5103cd6bc3926c6a834bb33cac294463fe86",
+    "type": "image/png",
+    "size": 19396,
+    "name": "logo-muster-haustechnik-mono.png",
+    "usage": "quote logoFile override"
+  },
+  {
+    "key": "signature",
+    "id": "46d1b6229365e42e3520d4ba82a5857861f2650753fb7c6f5df8ca93ea7bfa72",
+    "type": "image/png",
+    "size": 27194,
+    "name": "unterschrift-erika-mustermann.png",
+    "usage": "fachunternehmer-defaults.signatureFile"
+  },
+  {
+    "key": "photo",
+    "id": "dd4c0c5488fb51f4287513bfd40735922f451820013abc2636a237639e98429f",
+    "type": "image/png",
+    "size": 19564,
+    "name": "foto-heizkoerper.png",
+    "usage": "invoice attachments (stored once, used twice)"
+  },
+  {
+    "key": "measurement",
+    "id": "9e1eefbbebaee98acb9d3ff386280467c53e556eb3182f723213b11eb62cb113",
+    "type": "application/pdf",
+    "size": 1264,
+    "name": "aufmass-heizkoerper-2og.pdf",
+    "usage": "invoice attachment"
+  }
+]

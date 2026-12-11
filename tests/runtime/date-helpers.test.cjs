@@ -164,7 +164,7 @@ test('documents print German dates and amounts whatever language the app is show
   const preview = fs.readFileSync('src/components/templates/InvoicePreview.tsx', 'utf8');
   assert.match(preview, /const locale = DOCUMENT_LOCALE;/);
   assert.doesNotMatch(preview, /locale: string/);
-  for (const file of ['src/app/invoices/[id]/InvoiceEditorClient.tsx', 'src/app/export/page.tsx']) {
+  for (const file of ['src/app/invoices/[id]/InvoiceWorkspace.tsx', 'src/app/export/page.tsx']) {
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /<InvoicePreview[^>]*locale=/, file);
   }
   // Templates are only rendered through that entry point.

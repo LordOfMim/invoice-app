@@ -1,4 +1,4 @@
-import { InvoiceEditorClient } from "@/app/invoices/[id]/InvoiceEditorClient";
+import { InvoiceWorkspace } from "@/app/invoices/[id]/InvoiceWorkspace";
 
 export default async function QuoteEditorPage({
   params,
@@ -6,5 +6,5 @@ export default async function QuoteEditorPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <InvoiceEditorClient id={id} kind="quote" />;
+  return <InvoiceWorkspace key={id} id={id} kind="quote" />;
 }

@@ -15,7 +15,7 @@ import type { CreditNote, Invoice, Language, Payment } from "@/lib/domain";
 import { t } from "@/lib/i18n";
 import { formatMoney } from "@/lib/money";
 import { addPaymentToInvoice, removePaymentFromInvoice } from "@/lib/storage/store";
-import { reminderTitle } from "@/lib/documents";
+import { reminderActionLabel, reminderTitle } from "@/lib/documents";
 import { LinkButton } from "@/components/ui/Button";
 import { formatDay } from "@/components/invoiceStatus";
 
@@ -36,12 +36,15 @@ export function PaymentsTab({
   locale,
   language,
   canRemind = false,
+  headingLevel = 2,
   save,
   onTogglePaid,
   onCreateCreditNote,
 }: {
   /** The invoice is issued, past its due date and still has an open amount, so a reminder can be written. */
   canRemind?: boolean;
+  /** Heading level of its sections (h3 inside the payment group of the invoice form). */
+  headingLevel?: 2 | 3;
   invoice: Invoice;
   balance: InvoiceBalance;
   status: { tone: Tone; label: string };
@@ -54,6 +57,7 @@ export function PaymentsTab({
   onCreateCreditNote: (type: "storno" | "gutschrift") => void;
 }) {
   const de = language === "de";
+  const as = headingLevel === 3 ? "h3" : "h2";
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayLocalISO());
   const [method, setMethod] = useState("bank_transfer");
@@ -72,9 +76,11 @@ export function PaymentsTab({
   const reminders = [...(invoice.reminders ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.level - b.level);
 
   const record = () => {
-    const value = parseAmount(amount);
+    // An empty field takes the open amount the field already shows; the confirmation names what was recorded.
+    const whole = !amount.trim();
+    const value = whole ? Math.round(balance.remainingAmount * 100) / 100 : parseAmount(amount);
     if (value <= 0) {
-      setAmountError(de ? "Bitte einen Betrag größer als 0 eingeben, z. B. 120,50." : "Enter an amount greater than 0, e.g. 120.50.");
+      setAmountError(de ? "Bitte einen Betrag größer als 0 eingeben, z. B. 120,50, oder das Feld für den offenen Betrag leer lassen." : "Enter an amount greater than 0, e.g. 120.50, or leave the field empty for the open amount.");
       document.getElementById(PAYMENT_AMOUNT_ID)?.focus();
       return;
     }
@@ -91,12 +97,16 @@ export function PaymentsTab({
     setReference("");
     setMethod("bank_transfer");
     setAmountError("");
-    setRecorded(de ? `Zahlung über ${formatMoney(value, currency, locale)} erfasst.` : `Payment of ${formatMoney(value, currency, locale)} recorded.`);
+    const money = formatMoney(value, currency, locale);
+    setRecorded(whole
+      ? (de ? `Zahlung über ${money} erfasst, der ganze offene Betrag.` : `Payment of ${money} recorded, the whole open amount.`)
+      : (de ? `Zahlung über ${money} erfasst.` : `Payment of ${money} recorded.`));
   };
 
   return (
     <FormPage>
       <Section
+        as={as}
         title={de ? "Zahlungsstand" : "Payment status"}
         summary={de ? "Gutschriften und erfasste Zahlungen werden vom Rechnungsbetrag abgezogen." : "Credit notes and recorded payments are deducted from the invoice amount."}
         actions={<StatusPill tone={status.tone}>{status.label}</StatusPill>}
@@ -124,7 +134,7 @@ export function PaymentsTab({
       </Section>
 
       {payments.length > 0 && (
-        <Section title={t(language, "invoices.paymentHistory")}>
+        <Section as={as} title={t(language, "invoices.paymentHistory")}>
           <Card>
             {payments.map((payment) => {
               const when = formatDay(payment.date, locale);
@@ -149,8 +159,8 @@ export function PaymentsTab({
       )}
 
       {!balance.isFullyPaid && (
-        <FormSection id="zahlung-erfassen" title={t(language, "invoices.addPayment")} description={de ? "Für Teilzahlungen oder den vollständigen Zahlungseingang." : "For partial or full payments."}>
-          <Field label={t(language, "invoices.paymentAmount")} id={PAYMENT_AMOUNT_ID} error={amountError || undefined} hint={de ? `Offen: ${formatMoney(balance.remainingAmount, currency, locale)}` : `Open: ${formatMoney(balance.remainingAmount, currency, locale)}`}>
+        <FormSection id="zahlung-erfassen" as={as} title={t(language, "invoices.addPayment")} description={de ? "Für Teilzahlungen oder den vollständigen Zahlungseingang." : "For partial or full payments."}>
+          <Field label={t(language, "invoices.paymentAmount")} id={PAYMENT_AMOUNT_ID} error={amountError || undefined} hint={de ? `Offen: ${formatMoney(balance.remainingAmount, currency, locale)}. Leer gelassen wird der ganze offene Betrag erfasst.` : `Open: ${formatMoney(balance.remainingAmount, currency, locale)}. Left empty, the whole open amount is recorded.`}>
             <Input inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setAmountError(""); setRecorded(""); }} placeholder={formatMoney(balance.remainingAmount, currency, locale)} />
           </Field>
           <Field label={t(language, "invoices.paymentDate")}>
@@ -173,9 +183,10 @@ export function PaymentsTab({
 
       {(canRemind || reminders.length > 0) && (
         <Section
+          as={as}
           title="Zahlungserinnerungen und Mahnungen"
           summary="Ein Schreiben an den Kunden, wenn die Rechnung nach dem Zahlungsziel noch offen ist. Als PDF speichern oder als E-Mail vorbereiten."
-          actions={canRemind ? <LinkButton size="sm" href={`/invoices/${invoice.id}/reminder`}>{reminders.length ? "Nächstes Schreiben erstellen" : "Zahlungserinnerung schreiben"}</LinkButton> : undefined}
+          actions={canRemind ? <LinkButton size="sm" href={`/invoices/${invoice.id}/reminder`}>{reminderActionLabel(invoice)}</LinkButton> : undefined}
         >
           {reminders.length > 0 ? (
             <Card>
@@ -203,6 +214,7 @@ export function PaymentsTab({
       )}
 
       <Section
+        as={as}
         title={de ? "Korrekturen" : "Corrections"}
         summary={de ? "Ein Storno hebt die Rechnung auf, eine Gutschrift mindert den Betrag. Beide werden als eigenes Dokument angelegt." : "A cancellation voids the invoice, a credit note reduces it. Both are created as separate documents."}
         actions={<>

@@ -12,11 +12,13 @@ import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { LetterPaper } from "@/components/LetterPaper";
 import { useDocumentMail } from "@/components/mail/useDocumentMail";
+import { mailApi } from "@/lib/mail";
 import { PrintStyles } from "@/components/PrintStyles";
 import { usePageCrumb } from "@/components/shell/AppShell";
 import { computeInvoiceBalance } from "@/lib/calc";
 import { DOCUMENT_LOCALE, formatDocumentDate, todayLocalISO } from "@/lib/date";
-import { createReminder, defaultReminderText, legalFooterLines, reminderTitle, senderLine } from "@/lib/documents";
+import { mailRecipient } from "@/lib/einvoice";
+import { createReminder, defaultReminderText, legalFooterLines, remindersExhausted, reminderTitle, senderLine } from "@/lib/documents";
 import type { Invoice, PaymentReminder } from "@/lib/domain";
 import { formatMoney, roundMoney } from "@/lib/money";
 import { safeFilePart, savePrintAreaAsPdf } from "@/lib/pdf";
@@ -56,14 +58,15 @@ export function ReminderClient({ id }: { id: string }) {
       </Page>
     );
   }
-  return <ReminderEditor key={invoice.id} invoice={invoice} creditNotes={creditNotes} currency={invoice.currency || data.settings.currency || "EUR"} save={(updater) => { updateInvoice(adapter, invoice.id, updater); }} customerEmail={invoice.customerId ? data.customers.find((customer) => customer.id === invoice.customerId)?.email ?? "" : ""} />;
+  return <ReminderEditor key={invoice.id} invoice={invoice} creditNotes={creditNotes} currency={invoice.currency || data.settings.currency || "EUR"} save={(updater) => { updateInvoice(adapter, invoice.id, updater); }} recipient={mailRecipient(invoice, { structured: false, customer: invoice.customerId ? data.customers.find((customer) => customer.id === invoice.customerId) : undefined })} />;
 }
 
-function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }: {
+function ReminderEditor({ invoice, creditNotes, currency, recipient, save }: {
   invoice: Invoice;
   creditNotes: Parameters<typeof computeInvoiceBalance>[1];
   currency: string;
-  customerEmail: string;
+  /** Like the invoice's own PDF mail: the recipient's e-mail on the invoice, else the linked profile's (`mailRecipient`). */
+  recipient: { to: string; source: string };
   save: (updater: (prev: Invoice) => Invoice) => void;
 }) {
   const locale = DOCUMENT_LOCALE;
@@ -71,7 +74,7 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
     const requested = requestedReminderId();
     return (requested && (invoice.reminders ?? []).find((entry) => entry.id === requested)) || createReminder(invoice);
   });
-  const [busy, setBusy] = useState<"pdf" | "mail" | null>(null);
+  const [busy, setBusy] = useState<"pdf" | "mail" | "program" | null>(null);
   const inFlight = useRef(false);
   const pendingMail = useRef<PaymentReminder | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "attention"; text: string } | null>(null);
@@ -87,6 +90,10 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
   const text = (reminder.text ?? standardText).replaceAll("{frist}", formatDocumentDate(reminder.dueDate, locale));
   const legalLines = legalFooterLines(invoice);
   const dueDay = invoice.dueDate ? formatDocumentDate(invoice.dueDate, locale) : "";
+  // After the last level a new letter repeats it; that is said once, without advice.
+  const repeated = remindersExhausted(invoice) && reminder.level >= 3
+    ? [...(invoice.reminders ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.level - b.level).at(-1)
+    : undefined;
   // A letter is only written for an issued invoice that is past its due date and still has an open amount.
   const blocked = open <= 0
     ? "Bei dieser Rechnung ist nichts mehr offen. Ein Schreiben ist nicht nötig."
@@ -117,7 +124,7 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
 
   const filename = `${safeFilePart(`${title} ${invoice.invoiceNumber}`.trim(), "Zahlungserinnerung")}.pdf`;
 
-  const run = async (kind: "pdf" | "mail") => {
+  const run = async (kind: "pdf" | "mail" | "program") => {
     if (inFlight.current || blocked) return;
     inFlight.current = true;
     setBusy(kind);
@@ -132,15 +139,27 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
         await waitForInvoicePrintReady();
         const mailSubject = `${title} zur Rechnung ${invoice.invoiceNumber}`.trim();
         const mailText = `${greetingFor(invoice)}\n\nanbei erhalten Sie unsere ${title} zur Rechnung ${invoice.invoiceNumber} vom ${formatDocumentDate(invoice.invoiceDate, locale)}.\n\nMit freundlichen Grüßen\n${invoice.sender.name}`;
-        if (documentMail.available) {
+        if (kind === "mail" && documentMail.available) {
           // Recorded once the provider accepted the message (see `documentMail` above), not when the dialog opens.
           pendingMail.current = reminder;
-          await documentMail.composeWithPrint({ to: customerEmail, subject: mailSubject, text: mailText }, filename);
+          await documentMail.composeWithPrint({ to: recipient.to, toSource: recipient.source, subject: mailSubject, text: mailText }, filename);
+          return;
+        }
+        const bridge = mailApi();
+        if (bridge?.openExternalDraft) {
+          // The computer's mail program gets a new, unsent message with the letter as PDF (mail-draft.cjs).
+          const printed = await bridge.attachPrint(filename);
+          if (!printed.ok) throw new Error(printed.error || "Die PDF konnte nicht für die E-Mail erstellt werden.");
+          const opened = await bridge.openExternalDraft({ to: recipient.to, subject: mailSubject, text: mailText, attachmentIds: [printed.attachment.id] });
+          if (!opened.ok) { void bridge.discardAttachments([printed.attachment.id]); throw new Error(`${opened.error || "Der Entwurf konnte nicht erstellt werden."} Es wurde nichts gesendet.`); }
+          record(reminder);
+          const where = opened.method === "apple-mail" ? "Entwurf in Apple Mail geöffnet" : opened.method === "eml-opened" ? "Entwurf im Mailprogramm geöffnet" : `Kein Mailprogramm hat den Entwurf geöffnet; die Datei „${opened.file}“ liegt im gezeigten Ordner`;
+          setMessage({ tone: "ok", text: `${where}. Noch nicht gesendet: Bitte dort prüfen und selbst senden. Angehängt: ${opened.attachments.map((item) => item.name).join(", ")}. Das Schreiben ist bei der Rechnung vermerkt.` });
           return;
         }
         if (!window.electronAPI?.emailInvoiceWithPdf) throw new Error("Ein E-Mail-Entwurf mit PDF ist in der installierten Desktop-App verfügbar. Speichern Sie hier die PDF und hängen Sie sie selbst an.");
         const result = await window.electronAPI.emailInvoiceWithPdf({
-          to: customerEmail,
+          to: recipient.to,
           subject: mailSubject,
           body: mailText,
           filename,
@@ -166,7 +185,10 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
         description={<Facts items={[invoice.recipient.name || "Ohne Empfänger", `offen ${money(open)}`, dueDay && `${balance.isOverdue ? "fällig seit" : "fällig am"} ${dueDay}`].filter(Boolean)} />}
         actions={<>
           <Button variant="primary" loading={busy === "pdf"} disabled={busy !== null || !!blocked} onClick={() => { void run("pdf"); }}>PDF speichern</Button>
-          <Button loading={busy === "mail"} disabled={busy !== null || !!blocked} onClick={() => { void run("mail"); }}>{documentMail.available ? "Per E-Mail senden" : "Als E-Mail vorbereiten"}</Button>
+          <Button loading={busy === "mail"} disabled={busy !== null || !!blocked} onClick={() => { void run("mail"); }}>{documentMail.available ? "Per E-Mail senden" : "Im Mailprogramm öffnen"}</Button>
+          {documentMail.available && !!mailApi()?.openExternalDraft && (
+            <Button variant="ghost" loading={busy === "program"} disabled={busy !== null || !!blocked} onClick={() => { void run("program"); }}>Im Mailprogramm öffnen</Button>
+          )}
           <LinkButton variant="ghost" href={`/invoices/${invoice.id}#zahlungen`}>Zurück zur Rechnung</LinkButton>
         </>}
       />
@@ -174,6 +196,9 @@ function ReminderEditor({ invoice, creditNotes, currency, customerEmail, save }:
       <div className="no-print flex flex-col gap-3 empty:hidden">
         {message && <StatusNote tone={message.tone} role={message.tone === "error" ? "alert" : "status"}>{message.text}</StatusNote>}
         {blocked && <StatusNote tone="attention" title={blocked}>Speichern und Senden sind deshalb ausgeschaltet.</StatusNote>}
+        {!blocked && !recorded && repeated && (
+          <StatusNote>Alle Mahnstufen sind verschickt, zuletzt die {reminderTitle(repeated.level)} am {formatDocumentDate(repeated.date, locale)}. Dieses Schreiben wiederholt die {reminderTitle(reminder.level)}.</StatusNote>
+        )}
       </div>
 
       <div className="no-print w-full max-w-[880px]">

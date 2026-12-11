@@ -2,6 +2,99 @@
 
 Alle nennenswerten Änderungen an Helferlein. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.5.0 – 2026-12-11
+
+Neue Oberfläche, eine Rechnungsmaske mit E-Rechnung im selben Ablauf, echte PDF-Vorschau beim Schreiben und eine
+verschlüsselte lokale Datenbank. Bestehende Daten werden beim ersten Start geprüft übernommen; das Original bleibt
+unverändert gesichert.
+
+1.5.0 erscheint für macOS und Linux. Ein Windows-Paket folgt, sobald die neue Datenbank unter Windows geprüft ist; bis
+dahin bleibt dort die zuletzt veröffentlichte Version in Gebrauch.
+
+### Daten
+
+- **Lokale Datenbank**: Die Desktop-App speichert in einer SQLite-Datenbank im bisherigen Datenordner (`helferlein-data.sqlite`).
+  Inhalte sind je Eintrag verschlüsselt; der Schlüssel liegt im Schlüsselbund des Systems (macOS-Schlüsselbund, Windows DPAPI,
+  Linux Secret Service). Ohne sicheren Schlüsselspeicher (z. B. Linux ohne Schlüsselbund) bleibt die bisherige Datendatei in Gebrauch.
+- **Übernahme**: Vor dem ersten Schreiben wird die bisherige Datendatei bytegleich nach `migration/` kopiert und geprüft. Die
+  Datenbank wird vollständig zurückgelesen und verglichen, bevor sie in Gebrauch geht. Unlesbare, neuere oder nachträglich
+  veränderte Bestände führen zu einer erklärenden Abbruchseite; es wird nie ein leerer Bestand angelegt.
+- **Zurück zu 1.4.x**: Ältere Versionen lehnen den umgestellten Datenordner ab und ändern nichts (1.4.x meldet dabei „Die
+  Desktop-Daten sind ungültig“; die Daten sind trotzdem unverändert). Wer zurück muss, exportiert
+  vorher eine Sicherung (Datensicherung) und liest sie in der älteren Version ein. Die Datenbank ist an Benutzerkonto und Rechner
+  gebunden; für einen Umzug ebenfalls die Sicherung verwenden.
+- **Wiederherstellungspunkte und Tageskopien** liegen als eigene Datenbankdateien in `recovery/`; jede Kopie enthält nur den
+  Datenstand, jeder Punkt liegt genau einmal als eigene Datei. Die Datenbank prüft ihren Aufbau beim Öffnen und lehnt fremde
+  Änderungen (z. B. zusätzliche Trigger) ab, ohne etwas zu schreiben. Ein gesperrter oder verweigerter Schlüsselbund bekommt eine
+  eigene Meldung („entsperren, neu starten“); Daten und Schlüssel bleiben unverändert.
+- Die bisherigen Dateien im alten Format (Migrationskopie, `before-<Version>`, ältere Wiederherstellungsdateien) bleiben im
+  Datenordner. Sie sind wie in 1.4.x mit dem festen Schlüssel der App verschlüsselt und kein Ersatz für eine
+  Festplattenverschlüsselung; Einzelheiten in `docs/storage-sqlite.md`.
+
+### Oberfläche
+
+- Neue, ruhige Gestaltung im Stil von Overwatch (hell): größere Schrift, klare Seitenköpfe, gut lesbare Listen, eine Hauptaktion je
+  Ansicht. Die Übersicht zeigt zuerst, was zu tun ist.
+- **Rechnung schreiben**: rechts eine echte PDF-Vorschau – dasselbe PDF wie beim Speichern –, aktualisiert beim Tippen, mit Zoom
+  und Seitenzahl. In kleinen Fenstern Umschalter „Eingaben/Vorschau“. „Rechnung stellen“ nennt vorher Nummer, Datum und Fälligkeit.
+- Die Rechnungsliste hat einen Filter „Storniert“; „Offen“ zählt stornierte Rechnungen nicht mehr mit. „Überfällig“ zählt wie die
+  Übersicht (auch teilweise bezahlte, ohne Entwürfe und Stornos).
+- Der Kopf einer Rechnung zeigt die nächste sinnvolle Aufgabe: „Rechnung stellen“ beim Entwurf, „Zahlung erfassen“ bei offenen
+  und die nächste Mahnstufe bei überfälligen Rechnungen. Gestellte Rechnungen bleiben bearbeitbar, mit einem ruhigen Hinweis.
+- Die Vorschau passt sich beim Öffnen der Satzbreite an und merkt sich den Zoom. Positionen sind im geteilten Editor kompakt.
+- Übersicht mit Mahnstufe je überfälliger Rechnung und einem eigenen Einstieg beim ersten Start; Angebote lassen sich direkt in der
+  Zeile in eine Rechnung umwandeln; Schlagwörter werden in einem Seitenpanel bearbeitet.
+- Datensicherung: Bei ausgeschalteter automatischer Sicherung steht „Automatik aus“ statt „Gesichert“; technische Angaben sind
+  eingeklappt. Wiederherstellungspunkte heißen nach ihrem Anlass („Vor dem Update auf 1.4.1“, „Tageskopie vom 05.12.2026“,
+  „Vor einer Wiederherstellung gesichert“) statt nach ihrem Dateinamen; der Dateiname steht weiter im Tooltip, und die Rückfrage
+  nennt Datum und Uhrzeit des Stands.
+- Tastatur: Nach dem Schließen eines Seitenpanels steht der Fokus wieder auf dem auslösenden Knopf; „Zurücksetzen“ in Filterzeilen
+  verschiebt die Liste nicht mehr.
+- Einstellungen › Darstellung und Sprache: neben „Standard“ (weiße Seiten, unverändert) die Darstellung „Ruhig“ mit leicht
+  getönter Seite. Felder, Karten und das PDF bleiben weiß; Rechnungen sind davon nicht betroffen.
+
+### Rechnung ausfüllen, Kunden und E-Mail
+
+- **Ein Formular statt Registerkarten**: Rechnungen und Angebote werden in vier Abschnitten ausgefüllt – Kunde, Leistungen,
+  Zahlung, Fertigstellen. Eine feste Leiste trägt Sprungmarken, Zustand und die eine Hauptaktion. Die Ausgabe (PDF, ZUGFeRD
+  oder XRechnung) wird beim Fertigstellen gewählt; jede für die E-Rechnung fehlende Angabe steht am zuständigen Feld, auch
+  Befunde des Prüfprogramms. Bisherige Adressen und Sprungmarken funktionieren weiter.
+- Die Hauptaktion folgt dem Beleg: Entwurf stellen, frisch gestellte Rechnung versenden, überfällige mahnen, angenommenes
+  Angebot umwandeln. Nach der letzten Mahnstufe heißt sie „… erneut schreiben“.
+- **Start und Suche**: Der Start zeigt, was als Nächstes dran ist; überfällige und bald fällige Rechnungen öffnen bei der
+  Zahlung. Die Suche (⌘K / Strg+K) findet Kunden, Belege und Seiten, auch über Beträge vom Kontoauszug („517,65“),
+  Schreibweisen ohne Umlaute („Kruemelmann“), Zustände („überfällig“, „Mahnung“) und Leitweg-IDs.
+- **Kunden übernehmen**: Auswahl, Kundenseite, Angebotsumwandlung, Duplikat, Standardrechnung und Serienrechnung übernehmen
+  Kunden auf dieselbe Weise. Ein neuer Empfänger bringt keine Werte des vorherigen mehr mit (Leitweg-ID, E-Rechnungsadresse,
+  USt-IdNr., Anrede, Bestellnummer, Zahlungsziel, § 13b). Änderungen am Kundenprofil werden bei Entwürfen und Angeboten
+  feldweise zur Übernahme angeboten; gestellte Rechnungen bleiben unberührt.
+- Kundenprofil „Rechnungsempfang“: bevorzugte Ausgabe, E-Rechnungsadresse getrennt vom Mailkontakt, Leitweg-ID,
+  Zahlungsziel, Land und § 13b; „Im Kundenprofil merken“ direkt aus der Rechnung. Bestellnummer (BT-13) je Rechnung und
+  weitere Adresszeilen.
+- **E-Mail**: „Per E-Mail senden“ (eingebautes Postfach) und „Im Mailprogramm öffnen“ (Apple Mail auf dem Mac, sonst ein
+  vollständiger `.eml`-Entwurf) tragen dieselben Dateien: PDF, geprüfte ZUGFeRD-PDF oder XRechnung-XML mit lesbarer PDF,
+  dazu die gespeicherten Anhänge der Rechnung. Der Dialog nennt, woher die vorgeschlagene Adresse stammt; Mahnungen gehen an
+  dieselbe Adresse wie die Rechnung. Ein abgelehnter Versand wird sichtbar gemeldet, Text und Dateien bleiben erhalten.
+- Ein nie bearbeiteter Entwurf aus „Neue Rechnung“ zählt nicht als offene Arbeit; „Neue Rechnung“ öffnet ihn wieder, statt
+  einen weiteren anzulegen. Ein leerer Zahlungsbetrag erfasst den angezeigten offenen Betrag.
+
+### Behoben
+
+- E-Rechnung: Rechnungen mit mehreren Positionen wurden oft vom Validator abgelehnt, weil die Steuer je Position gerundet wurde.
+  **Neue** Dokumente rechnen die Steuer je Steuersatz (Feld `calcVersion: 2`); bestehende Rechnungen behalten Beträge und Druckbild.
+  Eine ältere Version (1.4.x) rechnet solche neuen Dokumente weiter je Position und kann um Rundungscent abweichen.
+- E-Rechnung: Innergemeinschaftliche Lieferung (K) und „nicht steuerbar“ (O) werden jetzt freigegeben; Nachlass-Positionen sperren
+  die E-Rechnung nicht mehr. Validatormeldungen erscheinen auf Deutsch direkt am betroffenen Feld, ohne dass Eingaben verloren gehen.
+- Vorprüfung: IBAN-Prüfziffer, Länderkürzel der USt-IdNr., Telefon und E-Mail für XRechnung.
+- Zahlungsziel: Ein neues Rechnungsdatum verschiebt die Fälligkeit mit; Duplikate bekommen aktuelle Daten; widersprüchliche
+  Zahlungsbedingungen werden angezeigt.
+- Eine stornierte, unbezahlte Rechnung heißt „Storniert“ statt „Bezahlt“; der Zahlungseingang zieht nur tatsächlich erstattete
+  Beträge ab.
+- Fachunternehmererklärung: Der Text lässt sich als Vorgabe merken; unbekannte Vorgabefelder bleiben erhalten.
+- Ein PDF, das bei offenem Menü entstand (z. B. für die E-Mail), war bei klassischen Scrollbalken etwas schmaler.
+- Eine im Duplikat geänderte Adresse landet auch in der XRechnung; vorher konnte dort die alte Adresse stehen bleiben.
+- Fehlt einer gestellten Rechnung eine Angabe, steht dort jetzt „fehlt“; vorher hieß es „offen“ wie bei einem Entwurf.
+
 ## 1.4.1 – 2026-11-17
 
 Ergebnisse einer Prüfung auf Bedienbarkeit und doppelte Eingaben. Bestehende Daten bleiben unverändert; neue Angaben sind freiwillig.

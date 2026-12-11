@@ -3,6 +3,7 @@ import type {
   AppSettings,
   ContractorDeclaration,
   CreditNote,
+  Customer,
   Invoice,
   InvoiceKind,
   InvoiceLineItem,
@@ -10,7 +11,7 @@ import type {
   PaymentReminder,
   Product,
 } from "@/lib/domain";
-import { computeCreditTotal, computeInvoicePayable, computeInvoiceTotals } from "@/lib/calc";
+import { CURRENT_CALC_VERSION, computeCreditTotal, computeInvoicePayable, computeInvoiceTotals } from "@/lib/calc";
 import { roundMoney } from "@/lib/money";
 import { addDays, todayLocalISO } from "@/lib/date";
 import { createInvoiceFromDefaults, dueDateFor, newId, remapLineIdKeys } from "@/lib/defaults";
@@ -435,6 +436,8 @@ export function invoiceFromQuote(quote: Invoice, settings: AppSettings, today = 
     attachments: [],
     creditNoteIds: [],
     reminders: undefined,
+    // The invoice is a new document: VAT per tax rate, also for a quote written before that existed.
+    calcVersion: CURRENT_CALC_VERSION,
     createdAt: nowIso,
     updatedAt: nowIso,
   }, settings);
@@ -447,6 +450,22 @@ export function invoiceFromQuote(quote: Invoice, settings: AppSettings, today = 
 /** Days the customer gets to pay after a reminder. */
 export const REMINDER_TERM_DAYS = 10;
 
+/**
+ * A document made with „Neue Rechnung“ or „Neues Angebot“ and never edited since: no number, never saved after it was
+ * created, and nothing entered – no customer, recipient, line content, notes, payments, reminders or files. It is no
+ * work on the start page, and the next „Neue Rechnung“ opens it again instead of adding another one. It is never
+ * deleted and stays in the lists. Pure.
+ */
+export function isUntouchedDraft(document: Invoice): boolean {
+  if (document.invoiceNumber.trim() || !document.createdAt || document.updatedAt !== document.createdAt) return false;
+  if (document.customerId || document.sourceQuoteId || document.convertedInvoiceId || document.recurringInvoiceId) return false;
+  const { salutation, name, address, contact } = document.recipient ?? { name: "", address: "", contact: "" };
+  if ([salutation, name, address, contact].some((value) => value?.trim())) return false;
+  if (document.notesText?.trim()) return false;
+  if ((document.payments ?? []).length || (document.attachments ?? []).length || (document.reminders ?? []).length || (document.creditNoteIds ?? []).length) return false;
+  return (document.lineItems ?? []).every((item) => !item.description?.trim() && !item.unitPrice);
+}
+
 export function reminderTitle(level: PaymentReminder["level"]): string {
   return level === 1 ? "Zahlungserinnerung" : level === 2 ? "1. Mahnung" : "2. Mahnung";
 }
@@ -454,6 +473,17 @@ export function reminderTitle(level: PaymentReminder["level"]): string {
 export function nextReminderLevel(invoice: Pick<Invoice, "reminders">): PaymentReminder["level"] {
   const highest = Math.max(0, ...(invoice.reminders ?? []).map((reminder) => reminder.level));
   return Math.min(3, highest + 1) as PaymentReminder["level"];
+}
+
+/** Every level was sent (up to the 2. Mahnung): a further letter repeats the last level. */
+export function remindersExhausted(invoice: Pick<Invoice, "reminders">): boolean {
+  return (invoice.reminders ?? []).some((reminder) => reminder.level >= 3);
+}
+
+/** The action that writes the next letter; on the last level it says that the letter is repeated. */
+export function reminderActionLabel(invoice: Pick<Invoice, "reminders">): string {
+  const title = reminderTitle(nextReminderLevel(invoice));
+  return remindersExhausted(invoice) ? `${title} erneut schreiben` : `${title} schreiben`;
 }
 
 export function createReminder(invoice: Pick<Invoice, "reminders">, today = todayLocalISO()): PaymentReminder {
@@ -497,6 +527,8 @@ export type DeclarationDefaults = {
   recipientAddress: string;
   kommission: string;
   signatureName: string;
+  /** The declaration text saved as standard; missing or empty: `DECLARATION_BODY_TEXT`. */
+  bodyText?: string;
 };
 
 /** One line for the small sender row above the address window. */
@@ -513,7 +545,7 @@ export function createDeclaration(defaults: DeclarationDefaults, today = todayLo
     recipientName: defaults.recipientName,
     recipientAddress: defaults.recipientAddress,
     kommission: defaults.kommission,
-    bodyText: DECLARATION_BODY_TEXT,
+    bodyText: defaults.bodyText?.trim() ? defaults.bodyText : DECLARATION_BODY_TEXT,
     signatureName: defaults.signatureName,
     createdAt: nowIso,
     updatedAt: nowIso,

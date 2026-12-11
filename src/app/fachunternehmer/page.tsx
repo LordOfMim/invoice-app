@@ -7,7 +7,7 @@ import { DataTable, PrimaryCell, type DataTableColumn } from "@/components/ui/Da
 import { Field } from "@/components/ui/Field";
 import { FilterBar, FilterControl } from "@/components/ui/FormLayout";
 import { SearchInput } from "@/components/ui/Input";
-import { EmptyState, Page, PageHeader, StatusNote } from "@/components/ui/Layout";
+import { EmptyState, LoadingState, Page, PageHeader, TextLink } from "@/components/ui/Layout";
 import { OverflowMenu } from "@/components/ui/Menu";
 import { formatDay } from "@/components/invoiceStatus";
 import { loadDeclarationDefaults } from "@/lib/declarationDefaults";
@@ -16,7 +16,11 @@ import type { ContractorDeclaration } from "@/lib/domain";
 import { addDeclaration, deleteDeclaration } from "@/lib/storage/store";
 import { usePersistedData } from "@/lib/storage/useStore";
 
-/** All saved contractor declarations, newest first; each belongs to one construction project. */
+/*
+ * All saved contractor declarations, newest first; each belongs to one construction project (Bauvorhaben), which
+ * names the row. Recipient below, the invoice it was written for beside it. „Für weiteres Bauvorhaben kopieren“ keeps
+ * parties and wording and starts with an empty project.
+ */
 export default function DeclarationsPage() {
   const { adapter, data } = usePersistedData();
   const [query, setQuery] = useState("");
@@ -31,7 +35,14 @@ export default function DeclarationsPage() {
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   }, [all, deferredQuery]);
 
-  if (!adapter || !data) return <Page><PageHeader title="Fachunternehmererklärungen" /><p role="status">Erklärungen werden geladen …</p></Page>;
+  if (!adapter || !data) {
+    return (
+      <Page>
+        <PageHeader title={"Fachunternehmer\u00ADerklärungen"} />
+        <LoadingState label="Erklärungen werden geladen …" rows={4} />
+      </Page>
+    );
+  }
 
   const invoiceNumbers = new Map(data.invoices.map((invoice) => [invoice.id, invoice.invoiceNumber]));
 
@@ -48,30 +59,52 @@ export default function DeclarationsPage() {
     open(addDeclaration(adapter, { ...copy, bodyText: source.bodyText, customerId: source.customerId }));
   };
 
+  const recipientOf = (row: ContractorDeclaration) => row.recipientName.split("\n").map((line) => line.trim()).find(Boolean) ?? "";
+  const titleOf = (row: ContractorDeclaration) => row.kommission.trim() || "Ohne Bauvorhaben";
   const columns: DataTableColumn<ContractorDeclaration>[] = [
     {
       key: "project",
       header: "Bauvorhaben",
-      render: (row) => <PrimaryCell title={row.kommission || "Ohne Bauvorhaben"} href={`/fachunternehmer/${row.id}`} sub={row.invoiceId && invoiceNumbers.has(row.invoiceId) ? `zu Rechnung ${invoiceNumbers.get(row.invoiceId) || "ohne Nummer"}` : undefined} />,
+      render: (row) => (
+        <>
+          <PrimaryCell
+            title={<span className={row.kommission.trim() ? undefined : "text-ink-muted"}>{titleOf(row)}</span>}
+            href={`/fachunternehmer/${row.id}`}
+            sub={recipientOf(row) || "Noch kein Empfänger"}
+          />
+          {/* Phones: the date under the recipient instead of a labelled line. */}
+          <span className="mt-1 block font-sans text-base text-ink-muted tabular-nums md:hidden">{formatDay(row.date, "de-DE")}</span>
+        </>
+      ),
     },
-    { key: "recipient", header: "Empfänger", render: (row) => row.recipientName.trim() ? <span className="text-ink">{row.recipientName.split("\n")[0]}</span> : <span className="text-ink-muted">Noch kein Empfänger</span> },
-    { key: "date", header: "Datum", width: "8.5rem", render: (row) => <span className="tabular-nums">{formatDay(row.date, "de-DE")}</span> },
+    {
+      key: "invoice",
+      header: "Zur Rechnung",
+      width: "10rem",
+      render: (row) => row.invoiceId && invoiceNumbers.has(row.invoiceId)
+        ? <TextLink href={`/invoices/${row.invoiceId}`} className="whitespace-nowrap tabular-nums">{invoiceNumbers.get(row.invoiceId) || "ohne Nummer"}</TextLink>
+        : <span className="text-ink-muted">–</span>,
+    },
+    { key: "date", header: "Datum", width: "7.5rem", mobile: "hide", render: (row) => <span className="whitespace-nowrap tabular-nums">{formatDay(row.date, "de-DE")}</span> },
     {
       key: "actions",
       header: "Aktionen",
       hideHeader: true,
-      width: "5rem",
+      width: "5.5rem",
+      mobile: "corner",
       className: "text-right",
       render: (row) => (
-        <OverflowMenu
-          label={`Weitere Aktionen für ${row.kommission || "Erklärung ohne Bauvorhaben"}`}
-          items={[
-            { kind: "link", label: "Öffnen", href: `/fachunternehmer/${row.id}` },
-            { label: "Für weiteres Bauvorhaben kopieren", onSelect: () => duplicate(row) },
-            { kind: "separator" },
-            { label: "Erklärung löschen …", tone: "danger", onSelect: () => setDeleteConfirm(row.id) },
-          ]}
-        />
+        <span className="flex items-center justify-end">
+          <OverflowMenu
+            label={`Weitere Aktionen für ${row.kommission || "Erklärung ohne Bauvorhaben"}`}
+            items={[
+              { kind: "link", label: "Öffnen", href: `/fachunternehmer/${row.id}` },
+              { label: "Für weiteres Bauvorhaben kopieren", onSelect: () => duplicate(row) },
+              { kind: "separator" },
+              { label: "Erklärung löschen …", tone: "danger", onSelect: () => setDeleteConfirm(row.id) },
+            ]}
+          />
+        </span>
       ),
     },
   ];
@@ -80,31 +113,34 @@ export default function DeclarationsPage() {
   return (
     <Page>
       <PageHeader
-        title="Fachunternehmererklärungen"
+        title={"Fachunternehmer\u00ADerklärungen"}
         description="Übereinstimmungs- und Fachunternehmererklärungen je Bauvorhaben. Aus einer Rechnung heraus erstellt, sind Empfänger und Bauvorhaben schon ausgefüllt."
         actions={<Button variant="primary" onClick={createNew}>Neue Erklärung</Button>}
       />
 
       {total === 0 ? (
-        <>
-          <EmptyState
-            title="Noch keine gespeicherten Erklärungen"
-            description="Legen Sie eine Erklärung an. Absender, Unterschrift und Text übernehmen spätere Erklärungen als Standard."
-            action={<Button onClick={createNew}>Neue Erklärung</Button>}
-          />
-          <StatusNote tone="info">Tipp: In einer Rechnung finden Sie unter „Weitere Aktionen“ den Punkt „Fachunternehmererklärung erstellen“.</StatusNote>
-        </>
+        <EmptyState
+          title="Noch keine gespeicherten Erklärungen"
+          description="Legen Sie eine Erklärung an. Absender, Unterschrift und Text übernehmen spätere Erklärungen als Standard. Tipp: In einer Rechnung finden Sie unter „Weitere Aktionen“ den Punkt „Fachunternehmererklärung erstellen“."
+        />
       ) : (
-        <section className="flex min-w-0 flex-col gap-4" aria-label="Verzeichnis">
+        <section className="flex min-w-0 flex-col gap-5" aria-label="Verzeichnis">
           <FilterBar label="Erklärungen filtern" aside={<span>{rows.length} {rows.length === 1 ? "Erklärung" : "Erklärungen"}</span>}>
             <FilterControl width="grow">
-              <Field label="Suchen">
+              <Field label="Suchen" hideLabel>
                 <SearchInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Bauvorhaben, Empfänger oder Datum" />
               </Field>
             </FilterControl>
             {query !== "" && <Button variant="quiet" onClick={() => setQuery("")}>Zurücksetzen</Button>}
           </FilterBar>
-          <DataTable caption="Fachunternehmererklärungen" columns={columns} rows={rows} rowKey={(row) => row.id} empty="Keine passende Erklärung. Ändern Sie die Suche." />
+          <DataTable
+            caption="Fachunternehmererklärungen"
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            rowHref={(row) => `/fachunternehmer/${row.id}`}
+            empty="Keine passende Erklärung. Ändern Sie die Suche."
+          />
         </section>
       )}
 
@@ -112,6 +148,7 @@ export default function DeclarationsPage() {
         open={deleteConfirm !== null}
         onClose={() => setDeleteConfirm(null)}
         onConfirm={() => { if (deleteConfirm) deleteDeclaration(adapter, deleteConfirm); }}
+        returnFocusSelector="#inhalt"
         title="Erklärung löschen?"
         description="Die gespeicherte Erklärung wird endgültig entfernt."
         confirmLabel="Löschen"

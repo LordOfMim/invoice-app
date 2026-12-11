@@ -33,3 +33,23 @@ export async function waitForInvoicePrintReady(timeoutMs = 7000): Promise<void> 
     for (const id of frames) cancelAnimationFrame(id);
   }
 }
+
+let printQueue: Promise<void> = Promise.resolve();
+let printsWaiting = 0;
+
+/**
+ * Runs one print of this window after every earlier one has finished. A window prints one document at a time; the
+ * live PDF preview, "PDF speichern" and the mail attachment all print the same page, so they queue here instead of
+ * failing or interleaving. Keep only the print itself inside (not save dialogs), so the queue never waits for a person.
+ */
+export function withPrintLock<T>(task: () => Promise<T>): Promise<T> {
+  printsWaiting += 1;
+  const run = printQueue.then(task);
+  printQueue = run.then(() => undefined, () => undefined).finally(() => { printsWaiting -= 1; });
+  return run;
+}
+
+/** Whether a print is running or queued, e.g. to let a background preview yield to an export. */
+export function printLockBusy(): boolean {
+  return printsWaiting > 0;
+}

@@ -1,0 +1,589 @@
+{
+  "description": "Synthetischer Datensatz „Muster Haustechnik GmbH“ (erfunden). Bank: offizielle Beispiel-IBAN DE02120300000000202051.",
+  "generator": "tests/fixtures/synthetic/generate.mjs",
+  "seed": 20261205,
+  "referenceDate": "2026-12-05",
+  "referenceTime": "2026-12-05T10:00:00+01:00",
+  "timezone": "Europe/Berlin",
+  "storageKey": "invoice-app:v1",
+  "declarationDefaultsKey": "fachunternehmer-defaults",
+  "sha256": {
+    "dataset.json": "02a203fb918d24b9bdaa5d529c42c25504e540dd3d179f9bb4081e284708a424",
+    "dataset-v1.4.0.json": "a540934624275d122098a8e813f98bdc2e303ea3769394ea2482e2502bac0bf6",
+    "declaration-defaults.json": "acc86780989ee035cf1ea1a29c6f8f8b3b0d9235c3763c966623f4d7f257d0e2",
+    "compactDataset": "ca8fbd24851f433fe5901dc0d41ec1326c581d5623237dba1464d2c38f785eda",
+    "compactDatasetV140": "d9fb6b032bba5edb6c77deffcfc5712002db7d42590a44b0baf316c9f2cdc526"
+  },
+  "counts": {
+    "invoices": 43,
+    "issuedInvoices": 40,
+    "drafts": 3,
+    "quotes": 6,
+    "customers": 14,
+    "products": 16,
+    "tags": 6,
+    "creditNotes": 2,
+    "recurringInvoices": 3,
+    "templateVariants": 1,
+    "contractorDeclarations": 2,
+    "files": 5
+  },
+  "statusAtReferenceDate": {
+    "paid": 30,
+    "partial": 3,
+    "overdue": 4,
+    "open": 3,
+    "draft": 3
+  },
+  "mainOnlyFields": [
+    "settings.defaultFooterLeftText",
+    "settings.defaultFooterRightText",
+    "customers[].buyerReference"
+  ],
+  "invoices": [
+    {
+      "key": "w25-1",
+      "id": "ad090790-5ada-4a26-bd5a-175daa39166a",
+      "invoiceNumber": "2025-041",
+      "customer": "Jürgen Weißgerber",
+      "date": "2025-10-06",
+      "dueDate": "2025-10-20",
+      "total": 289.53,
+      "payable": 289.53,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "k25-1",
+      "id": "10420837-2b46-481b-862b-7aa9e2ab53f8",
+      "invoiceNumber": "2025-042",
+      "customer": "Hausverwaltung Kießling & Partner mbB",
+      "date": "2025-10-14",
+      "dueDate": "2025-11-13",
+      "total": 298.69,
+      "payable": 298.69,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "b25-1",
+      "id": "94352c77-cd5c-45e6-98a4-d9cee9f24278",
+      "invoiceNumber": "2025-043",
+      "customer": "Bäckerei Krümelmann GmbH & Co. KG",
+      "date": "2025-10-27",
+      "dueDate": "2025-11-10",
+      "total": 239.79,
+      "payable": 239.79,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "l25-1",
+      "id": "161fa1df-a0f5-4aa4-b739-26e5f5501fff",
+      "invoiceNumber": "2025-044",
+      "customer": "Ayşe und Björn Lindqvist-Öztürk",
+      "date": "2025-11-04",
+      "dueDate": "2025-11-18",
+      "total": 1546.76,
+      "payable": 1546.76,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "g-adv1",
+      "id": "96d4b392-7197-49b8-8264-5ad1b9187bb4",
+      "invoiceNumber": "2025-045",
+      "customer": "Wohnungsbaugenossenschaft „Grüne Höfe“ Musterstadt-Friedrichsfelde-Nord eG – Technische Abteilung Instandhaltung und Modernisierung",
+      "date": "2025-11-12",
+      "dueDate": "2025-12-03",
+      "total": 17136,
+      "payable": 17136,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "c25-1",
+      "id": "320f8c84-90a3-4c75-8116-79a664ded5d9",
+      "invoiceNumber": "2025-046",
+      "customer": "Mehmet Çelik",
+      "date": "2025-11-20",
+      "dueDate": "2025-12-04",
+      "total": 416.27,
+      "payable": 416.27,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "a25-1",
+      "id": "79614cff-dec6-4fbb-b300-201d1473025d",
+      "invoiceNumber": "2025-047",
+      "customer": "Ärztehaus am Schloßpark Betriebs-GmbH",
+      "date": "2025-12-02",
+      "dueDate": "2025-12-16",
+      "total": 2003.48,
+      "payable": 2003.48,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "s25-1",
+      "id": "e6f4e54e-2d2b-4868-81ce-fa55f6e570f3",
+      "invoiceNumber": "2025-048",
+      "customer": "Schäfer Bauunternehmung GmbH",
+      "date": "2025-12-10",
+      "dueDate": "2025-12-24",
+      "total": 8584,
+      "payable": 8584,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "gr25-1",
+      "id": "8fa4908d-62a4-46f2-aa5c-f73587644d8e",
+      "invoiceNumber": "2025-049",
+      "customer": "Dr. Ingrid Größmann-Überall",
+      "date": "2025-12-18",
+      "dueDate": "2026-01-01",
+      "total": 15046.37,
+      "payable": 15046.37,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "cafe-1",
+      "id": "59737fe9-d161-47d4-b936-37915ccf71da",
+      "invoiceNumber": "2026-001",
+      "customer": "Café Mühlenhof UG (haftungsbeschränkt)",
+      "date": "2026-01-05",
+      "dueDate": "2026-01-19",
+      "total": 101.15,
+      "payable": 101.15,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "k-q1",
+      "id": "a958d855-b354-401f-9e7c-4617a06778aa",
+      "invoiceNumber": "2026-002",
+      "customer": "Hausverwaltung Kießling & Partner mbB",
+      "date": "2026-01-15",
+      "dueDate": "2026-02-14",
+      "total": 953.19,
+      "payable": 953.19,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "g-adv2",
+      "id": "513543f0-2b96-4be6-90a0-154a6bbad2dd",
+      "invoiceNumber": "2026-003",
+      "customer": "Wohnungsbaugenossenschaft „Grüne Höfe“ Musterstadt-Friedrichsfelde-Nord eG – Technische Abteilung Instandhaltung und Modernisierung",
+      "date": "2026-01-22",
+      "dueDate": "2026-02-12",
+      "total": 17136,
+      "payable": 17136,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "wi-storno",
+      "id": "f66ec083-624b-43ee-a57a-73787a06c98a",
+      "invoiceNumber": "2026-004",
+      "customer": "Łukasz Wiśniewski",
+      "date": "2026-01-27",
+      "dueDate": "2026-02-10",
+      "total": 181.48,
+      "payable": 181.48,
+      "statusAtReferenceDate": "paid",
+      "statusAtReferenceDateSince150": "cancelled"
+    },
+    {
+      "key": "wi-1",
+      "id": "50de7967-348d-4b4c-88c1-ea31824814d1",
+      "invoiceNumber": "2026-005",
+      "customer": "Łukasz Wiśniewski",
+      "date": "2026-01-29",
+      "dueDate": "2026-02-12",
+      "total": 181.48,
+      "payable": 181.48,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "cafe-2",
+      "id": "24741a2f-7ffd-4fe7-8483-126d5dd65979",
+      "invoiceNumber": "2026-006",
+      "customer": "Café Mühlenhof UG (haftungsbeschränkt)",
+      "date": "2026-02-05",
+      "dueDate": "2026-02-19",
+      "total": 101.15,
+      "payable": 101.15,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "le-1",
+      "id": "548177a3-d837-4350-87de-2f0f63ac85f6",
+      "invoiceNumber": "2026-007",
+      "customer": "Renée Lefèvre-Hoffmann",
+      "date": "2026-02-19",
+      "dueDate": "2026-03-05",
+      "total": 324.16,
+      "payable": 324.16,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "z-wp",
+      "id": "e255e9e2-f09a-4ce5-ac1d-12c89189ba4b",
+      "invoiceNumber": "2026-008",
+      "customer": "Zahnarztpraxis Dr. Süß & Kollegen",
+      "date": "2026-03-02",
+      "dueDate": "2026-03-16",
+      "total": 349.86,
+      "payable": 349.86,
+      "statusAtReferenceDate": "paid",
+      "einvoiceReady": [
+        "zugferd"
+      ]
+    },
+    {
+      "key": "cafe-3",
+      "id": "7645431d-6339-42f2-80f7-64c88ca089ac",
+      "invoiceNumber": "2026-009",
+      "customer": "Café Mühlenhof UG (haftungsbeschränkt)",
+      "date": "2026-03-05",
+      "dueDate": "2026-03-19",
+      "total": 101.15,
+      "payable": 101.15,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "amt-1",
+      "id": "1ebcbeac-c210-4dc8-8a8d-7941356c08cc",
+      "invoiceNumber": "2026-010",
+      "customer": "Bezirksamt Musterstadt – Fachbereich Hochbau und Gebäudemanagement",
+      "date": "2026-03-24",
+      "dueDate": "2026-04-23",
+      "total": 1391.11,
+      "payable": 1391.11,
+      "statusAtReferenceDate": "paid",
+      "einvoiceReady": [
+        "xrechnung",
+        "zugferd"
+      ]
+    },
+    {
+      "key": "cafe-4",
+      "id": "fa4ff34e-5de5-4063-a7e7-b21b56f71779",
+      "invoiceNumber": "2026-011",
+      "customer": "Café Mühlenhof UG (haftungsbeschränkt)",
+      "date": "2026-04-05",
+      "dueDate": "2026-04-19",
+      "total": 101.15,
+      "payable": 101.15,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "k-q2",
+      "id": "12143484-3367-458a-b26e-0c8c3391ea4c",
+      "invoiceNumber": "2026-012",
+      "customer": "Hausverwaltung Kießling & Partner mbB",
+      "date": "2026-04-15",
+      "dueDate": "2026-05-15",
+      "total": 953.19,
+      "payable": 953.19,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "s-b",
+      "id": "0fd41b8d-05f5-4ed9-9520-a75071612a8a",
+      "invoiceNumber": "2026-013",
+      "customer": "Schäfer Bauunternehmung GmbH",
+      "date": "2026-04-28",
+      "dueDate": "2026-05-12",
+      "total": 11990,
+      "payable": 11990,
+      "statusAtReferenceDate": "paid",
+      "einvoiceReady": [
+        "zugferd"
+      ]
+    },
+    {
+      "key": "cafe-5",
+      "id": "de710fc0-cd61-4f23-b21f-b4d8ae28be7f",
+      "invoiceNumber": "2026-014",
+      "customer": "Café Mühlenhof UG (haftungsbeschränkt)",
+      "date": "2026-05-05",
+      "dueDate": "2026-05-19",
+      "total": 101.15,
+      "payable": 101.15,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "g-final",
+      "id": "54128e91-76fe-420e-a045-84a50acd95fa",
+      "invoiceNumber": "2026-015",
+      "customer": "Wohnungsbaugenossenschaft „Grüne Höfe“ Musterstadt-Friedrichsfelde-Nord eG – Technische Abteilung Instandhaltung und Modernisierung",
+      "date": "2026-05-19",
+      "dueDate": "2026-06-02",
+      "total": 59916.45,
+      "payable": 25644.45,
+      "statusAtReferenceDate": "partial"
+    },
+    {
+      "key": "w-gs",
+      "id": "a0ebe0e3-e221-4449-8979-81b1e5726457",
+      "invoiceNumber": "2026-016",
+      "customer": "Jürgen Weißgerber",
+      "date": "2026-05-26",
+      "dueDate": "2026-06-09",
+      "total": 711.62,
+      "payable": 711.62,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "cafe-6",
+      "id": "7e6d317f-bcdc-475f-ae21-549ace3032e6",
+      "invoiceNumber": "2026-017",
+      "customer": "Café Mühlenhof UG (haftungsbeschränkt)",
+      "date": "2026-06-05",
+      "dueDate": "2026-06-19",
+      "total": 101.15,
+      "payable": 101.15,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "a-legio",
+      "id": "9442b4f8-41cf-4f9b-84bf-3a1f54def7e2",
+      "invoiceNumber": "2026-018",
+      "customer": "Ärztehaus am Schloßpark Betriebs-GmbH",
+      "date": "2026-06-17",
+      "dueDate": "2026-07-01",
+      "total": 805.63,
+      "payable": 805.63,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "k-q3",
+      "id": "3e4351e1-3a6d-4740-b2c0-0ed52a3db832",
+      "invoiceNumber": "2026-019",
+      "customer": "Hausverwaltung Kießling & Partner mbB",
+      "date": "2026-07-15",
+      "dueDate": "2026-08-14",
+      "total": 953.19,
+      "payable": 953.19,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "l-2",
+      "id": "7e65aad3-7d5e-4624-990c-516471818a27",
+      "invoiceNumber": "2026-020",
+      "customer": "Ayşe und Björn Lindqvist-Öztürk",
+      "date": "2026-07-22",
+      "dueDate": "2026-08-05",
+      "total": 239.79,
+      "payable": 239.79,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "b-overdue",
+      "id": "7d40bc9a-f95c-462b-8daf-2b05751cfc48",
+      "invoiceNumber": "2026-021",
+      "customer": "Bäckerei Krümelmann GmbH & Co. KG",
+      "date": "2026-08-11",
+      "dueDate": "2026-08-25",
+      "total": 517.65,
+      "payable": 517.65,
+      "statusAtReferenceDate": "overdue"
+    },
+    {
+      "key": "c-partial",
+      "id": "3419e1be-0eed-4b8f-9acc-9bd6b25c55e2",
+      "invoiceNumber": "2026-022",
+      "customer": "Mehmet Çelik",
+      "date": "2026-08-27",
+      "dueDate": "2026-09-10",
+      "total": 575.72,
+      "payable": 575.72,
+      "statusAtReferenceDate": "partial"
+    },
+    {
+      "key": "gr-overdue",
+      "id": "a03f0bef-7631-44fe-ab9d-08c63aa04172",
+      "invoiceNumber": "2026-023",
+      "customer": "Dr. Ingrid Größmann-Überall",
+      "date": "2026-09-08",
+      "dueDate": "2026-09-22",
+      "total": 739.11,
+      "payable": 739.11,
+      "statusAtReferenceDate": "overdue"
+    },
+    {
+      "key": "a-att",
+      "id": "38f0ead9-62c5-4083-9819-e47f23be4369",
+      "invoiceNumber": "2026-024",
+      "customer": "Ärztehaus am Schloßpark Betriebs-GmbH",
+      "date": "2026-09-29",
+      "dueDate": "2026-10-13",
+      "total": 2132,
+      "payable": 2132,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "k-q4",
+      "id": "9526f5f1-4d8c-49c2-aee7-0026b1ff955f",
+      "invoiceNumber": "2026-025",
+      "customer": "Hausverwaltung Kießling & Partner mbB",
+      "date": "2026-10-15",
+      "dueDate": "2026-11-14",
+      "total": 953.19,
+      "payable": 953.19,
+      "statusAtReferenceDate": "paid"
+    },
+    {
+      "key": "le-overdue",
+      "id": "afd95b23-c183-40d0-949d-9d615fd7c678",
+      "invoiceNumber": "2026-026",
+      "customer": "Renée Lefèvre-Hoffmann",
+      "date": "2026-10-20",
+      "dueDate": "2026-11-03",
+      "total": 309.4,
+      "payable": 309.4,
+      "statusAtReferenceDate": "overdue"
+    },
+    {
+      "key": "s-c",
+      "id": "684d2b1e-6042-425f-9ae1-c5d05607da89",
+      "invoiceNumber": "2026-027",
+      "customer": "Schäfer Bauunternehmung GmbH",
+      "date": "2026-10-30",
+      "dueDate": "2026-11-13",
+      "total": 8508,
+      "payable": 8508,
+      "statusAtReferenceDate": "partial"
+    },
+    {
+      "key": "amt-2",
+      "id": "d4b92117-f866-4eaa-8076-f73f4c83c5b3",
+      "invoiceNumber": "2026-028",
+      "customer": "Bezirksamt Musterstadt – Fachbereich Hochbau und Gebäudemanagement",
+      "date": "2026-11-12",
+      "dueDate": "2026-12-12",
+      "total": 2120.58,
+      "payable": 2120.58,
+      "statusAtReferenceDate": "open",
+      "einvoiceReady": [
+        "xrechnung",
+        "zugferd"
+      ]
+    },
+    {
+      "key": "z-overdue",
+      "id": "d82bd70a-7e7b-4b10-817c-99fd13a4d792",
+      "invoiceNumber": "2026-029",
+      "customer": "Zahnarztpraxis Dr. Süß & Kollegen",
+      "date": "2026-11-19",
+      "dueDate": "2026-12-03",
+      "total": 470.05,
+      "payable": 470.05,
+      "statusAtReferenceDate": "overdue"
+    },
+    {
+      "key": "w-open",
+      "id": "6ce2c2b6-d50b-4e15-822e-2f7ecc60a6bb",
+      "invoiceNumber": "2026-030",
+      "customer": "Jürgen Weißgerber",
+      "date": "2026-11-26",
+      "dueDate": "2026-12-10",
+      "total": 363.55,
+      "payable": 363.55,
+      "statusAtReferenceDate": "open"
+    },
+    {
+      "key": "wi-open",
+      "id": "d3f22aa7-1bf3-4d10-aabb-7237c7314c09",
+      "invoiceNumber": "2026-031",
+      "customer": "Łukasz Wiśniewski",
+      "date": "2026-12-01",
+      "dueDate": "2026-12-15",
+      "total": 278.46,
+      "payable": 278.46,
+      "statusAtReferenceDate": "open",
+      "einvoiceReady": [
+        "zugferd"
+      ]
+    },
+    {
+      "key": "draft-from-quote",
+      "id": "4f2039c4-8473-4fe3-8233-8d655f90f60d",
+      "invoiceNumber": "",
+      "customer": "Ayşe und Björn Lindqvist-Öztürk",
+      "date": "2026-12-03",
+      "dueDate": "2026-12-17",
+      "total": 20753.6,
+      "payable": 20753.6,
+      "statusAtReferenceDate": "draft",
+      "statusAtReferenceDateV140": "open"
+    },
+    {
+      "key": "draft-cafe",
+      "id": "56779b10-f79b-4ff9-89e0-23b8f39cb8ae",
+      "invoiceNumber": "",
+      "customer": "Café Mühlenhof UG (haftungsbeschränkt)",
+      "date": "2026-12-04",
+      "dueDate": "2026-12-18",
+      "total": 101.15,
+      "payable": 101.15,
+      "statusAtReferenceDate": "draft",
+      "statusAtReferenceDateV140": "open"
+    },
+    {
+      "key": "draft-blank",
+      "id": "599b8e05-69ce-400a-8487-5a213ea6fbaa",
+      "invoiceNumber": "",
+      "customer": "",
+      "date": "2026-11-30",
+      "dueDate": "2026-12-14",
+      "total": 0,
+      "payable": 0,
+      "statusAtReferenceDate": "draft"
+    }
+  ],
+  "ids": {
+    "customers": {
+      "baeckerei": "6c0c7b60-05da-40df-9f81-4570ff691f64",
+      "weissgerber": "4e9a368f-2735-40f4-b119-9ba14a979151",
+      "lindqvist": "e98b59e9-78b6-4bcc-9e02-cbe41d30ea70",
+      "genossenschaft": "262940b5-d331-4ae9-9afe-e9e9b290e092",
+      "behoerde": "1d53278c-23d3-48b2-ae69-6f3082713d73",
+      "schaefer": "02c9733c-6790-4a2b-a19a-83ba1ccf04c3",
+      "groessmann": "34f6bb66-633b-4536-84d2-2967f982e3f3",
+      "kiessling": "2156a42a-3e05-4f52-8e9c-bd1c79ecf007",
+      "celik": "e34a858e-fa18-4a20-be22-da19c3fcade5",
+      "zahnarzt": "93d96c7c-8c4c-468c-9b45-c95b822e6379",
+      "lefevre": "94a9c8dd-c2ff-47b4-a7c1-193b94148c65",
+      "cafe": "aa0e4d03-cdc0-427a-a161-3eaab620fef1",
+      "wisniewski": "1a656ca3-21a5-4282-9f95-0291066c9d93",
+      "aerztehaus": "8bfa9052-880b-44d8-bd49-e335899ba705"
+    },
+    "quotes": {
+      "q-strang": "58ec61cc-572e-41b6-a359-fddd3863eb63",
+      "q-lefevre": "d33bd806-3918-424d-90f0-05a79003c498",
+      "q-celik": "3f02dc43-8cda-4ac5-be5b-7aa48f651a12",
+      "q-wp": "39ba2cbf-2e30-403d-b1c4-9843ab2e4c8f",
+      "q-aerzte": "614ebc65-9156-4da7-8101-969f7d075ac4",
+      "q-draft": "8acae870-828e-44b1-9163-566e03fba26a"
+    },
+    "recurringInvoices": {
+      "wartung": "b6382c0e-9b87-436c-b995-70e6a70740e2",
+      "waermepumpe": "f9ac12ad-0187-4688-a63e-affdc346b9eb",
+      "cafe": "cea8883e-c2a3-4d6c-89b5-591046340942"
+    },
+    "creditNotes": {
+      "storno": "ae97dd78-eb80-4c9d-a850-b97052c3687e",
+      "gutschrift": "28a0bf33-d2a1-41a8-844e-d7151c76121d"
+    },
+    "templateVariant": "6d35e08e-0321-45eb-8b1b-6efa0dde130d",
+    "tags": {
+      "wartung": "c937bf9e-cdfe-4fe2-8826-cd05c97197d7",
+      "notdienst": "e07f739d-4fe5-4f82-aa94-3c8b478cb9e8",
+      "lindenhof": "63c209ea-e7a9-484d-baf6-7ab7349c64a4",
+      "bad": "3e578b58-c092-406f-9803-b06bdda6d6a6",
+      "beg": "0bf1c65e-7813-41ff-bf54-3ac4e70611ef",
+      "strang": "6e8632de-578d-4bac-a8f0-12de11f9528b"
+    }
+  },
+  "routes": {
+    "invoiceDraftWithPreview": "/invoices/4f2039c4-8473-4fe3-8233-8d655f90f60d",
+    "invoiceIssuedLong": "/invoices/8fa4908d-62a4-46f2-aa5c-f73587644d8e",
+    "invoiceOverdueWithReminders": "/invoices/7d40bc9a-f95c-462b-8daf-2b05751cfc48",
+    "invoiceXRechnung": "/invoices/d4b92117-f866-4eaa-8076-f73f4c83c5b3",
+    "customerLongName": "/customers/262940b5-d331-4ae9-9afe-e9e9b290e092"
+  }
+}

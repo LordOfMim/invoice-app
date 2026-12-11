@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { cn } from "./lib/cn";
 
-/* Page title: 24px/32 semibold display heading with a muted 14px subtitle. */
+/* Page title: the large title (28/34 semibold, display tracking) with a muted 15px subtitle. */
 export interface PageHeadingProps
   extends React.HTMLAttributes<HTMLDivElement> {
   subtitle?: React.ReactNode;
@@ -20,7 +20,7 @@ export function PageHeading({
       className={cn("flex w-full flex-col gap-2", className)}
       {...props}
     >
-      <h1 className="font-sans text-display font-semibold tracking-title text-ink">
+      <h1 className="font-sans text-display font-semibold tracking-display text-ink hyphens-auto [overflow-wrap:anywhere]">
         {children}
       </h1>
       {subtitle != null && (

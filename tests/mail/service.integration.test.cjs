@@ -854,6 +854,26 @@ describe('MailService against a real mail server', { skip, timeout: 120_000 }, (
     assert.deepEqual(await service(dir).body(message.id), body);
   });
 
+  test('accepted by SMTP but the copy for the sent folder fails: sent once, reported as sent with a note, never as a failure to retry', async () => {
+    // Same account and folder as `meister`; only the IMAP step after the delivery fails (provider hiccup, folder full).
+    const box = service(meisterDir);
+    await box.load();
+    box.withImap = async () => { throw new Error('IMAP nicht erreichbar (Test)'); };
+    const subject = 'Kopie scheitert – zugestellt genau einmal';
+    const sentBefore = (await meister.sync()).sent.length;
+    const result = await box.send({ to: 'kunde@kunde.test', subject, text: 'Einmal senden genügt.' }, [{ filename: 'Aufmaß Heizkörper 2. OG.pdf', contentType: 'application/pdf', bytes: Buffer.from('%PDF-1.7 test') }]);
+    assert.equal(result.ok, true, 'the provider accepted it: that is a send, not an error');
+    assert.match(result.warning, /^Die E-Mail wurde gesendet\. /);
+    assert.doesNotMatch(result.warning, /erneut|nochmal|noch einmal|nicht gesendet/i, 'no request to send it again');
+    // Delivered exactly once, with the file name as written.
+    await arrived(kunde, subject);
+    const delivered = (await kunde.sync()).inbox.filter(item => item.subject === subject);
+    assert.equal(delivered.length, 1);
+    assert.deepEqual((await kunde.body(delivered[0].id)).attachments.map(item => item.filename), ['Aufmaß Heizkörper 2. OG.pdf']);
+    // No copy was filed, as the note says.
+    assert.equal((await meister.sync()).sent.length, sentBefore);
+  });
+
   test('server down: sync resolves with a German error and the previous list stays intact', async () => {
     const unopened = await arrivedOffline();
     const before = await kunde.list();

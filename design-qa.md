@@ -1,8 +1,41 @@
 # Designprüfung Helferlein
 
-Stand: 28.10.2026. Folgeauftrag: linke Navigation, Eingaben und Live-Vorschau nebeneinander, zurückhaltende macOS-Anmutung. Grundlage sind die akzeptierten Humaify-/Werknetz-Primitives und die in [design-reference.md](docs/design-reference.md) verlinkten Apple-Richtlinien.
+Stand: 05.12.2026. Aktueller Auftrag: Neugestaltung nach dem hellen Overwatch-Design (Grundlage, Rahmen, Bausteine,
+Musterseite, Pilotseiten Übersicht und Rechnungsliste). Regeln und Abweichungen stehen in
+[design-reference.md](docs/design-reference.md). Die Abschnitte ab „Aktueller Prüfstatus (Oktober 2026)“ beschreiben die
+frühere Palermo-Oberfläche und gelten für die neue Gestaltung nicht mehr.
 
-## Aktueller Prüfstatus
+## Overwatch-Light-Neugestaltung (Dezember 2026)
+
+Geprüft im Entwicklungsserver (Browsermodus, `localStorage`), headless System-Chromium über Playwright, je ein neuer
+Browserkontext, ausschließlich synthetische Daten (24 Rechnungen, 6 Kunden, Serienrechnungen, Abschläge; dazu ein
+Extremdatensatz mit sehr langen deutschen Namen, unteilbaren Adressen, Beträgen über 1 Mrd. €, Ein-Buchstaben-Namen und
+fehlenden Feldern). Kein Produktionsbuild, kein Electron-Fenster, kein Mac.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Fenster 1440 × 900, 1024 × 700, 390 × 844: `/dashboard`, `/invoices`, `/invoices?status=overdue`, `/styleguide`, `/styleguide?daten=extrem`, beide Pilotseiten mit Extremdaten | kein waagrechtes Scrollen der Seite und keiner inneren Fläche (gemessen) |
+| Regression im neuen Rahmen bei 1440 und 1024: Kunden, Angebote, Einstellungen, Datensicherung, Rechnungseditor, Serienrechnungen, E-Mail, Gutschriften, Produkte, Export, Vorlagen, Schlagwörter, Fachunternehmererklärung | kein Überlauf, keine Seitenfehler |
+| Tastatur Rechnungsliste: Reihenfolge Sprunglink → Seitenleiste → „Neue Rechnung“ → Status-Segmente → Suche → Zeitraum → Reihenfolge → je Zeile Name, dann „…“ | bestanden; ein Tabstopp je Zeile plus Menü, sichtbarer blauer Fokusring |
+| Enter auf dem Namen und Klick irgendwo in der Zeile öffnen die Rechnung | bestanden |
+| „…“-Menü je Status (offen, Entwurf, überfällig, bezahlt, teilweise bezahlt) mit Tastatur; Escape gibt den Fokus an den Auslöser zurück | Einträge wie vorher, bestanden |
+| Als bezahlt / unbezahlt markieren, Duplizieren, Löschen mit Rückfrage (Abbrechen behält die Zeile), „Neue Rechnung“ aus der Kopfleiste | bestanden |
+| Suche, Zeitraum, Reihenfolge, Zurücksetzen, Summenzeile, `?status=` aus der Übersicht und Rückschreiben in die Adresse | bestanden |
+| Eine Hauptaktion je Ansicht: „Neue Rechnung“ schwarz auf Übersicht und Liste, weiß auf Seiten mit eigener Hauptaktion (Editor, Musterseite) | bestanden |
+| Konsole | keine Fehler (die frühere 404 war `/favicon.ico`; das Layout verweist jetzt auf `/icon.png`) |
+| `npx tsc --noEmit`, `npx eslint` auf allen geänderten Dateien | bestanden |
+
+Kontrast (gemessen im Browser aus den Tokens): Sekundärtext auf Weiß 6,0 : 1, auf `surface-muted` 5,4 : 1, auf der
+Seitenleiste 5,7 : 1; Lesetext 8,2 : 1; Statusschrift auf ihrer Tönung grün 8,3, amber 6,6, rot 7,6, blau 7,0, grau
+5,3 : 1; Links 7,7 : 1; Fokusring 5,0 : 1; Weiß auf der Hauptaktion 17,7 : 1, auf Rot 5,4 : 1. Nur Platzhalter liegen
+bei 3,5 : 1 (sie tragen keine Pflichtinformation; jedes Feld hat eine Bezeichnung). Bilder:
+`../evidence/design-wip/after/`.
+
+Nicht geprüft: Systemschrift und Fensterleiste auf einem echten Mac, Electron-Fenster, Produktionsbuild
+(`npm run build:app`), Bildschirmleser mit Sprachausgabe, physisches Touch-Gerät, Druck (die Druckfläche wurde nicht
+geändert).
+
+## Aktueller Prüfstatus (Oktober 2026)
 
 Die folgenden Abschnitte dokumentieren die bereits abgeschlossene Oberflächeniteration bis `8603538`. Die anschließende Speicher-/Migration-/E-Rechnungsprüfung vom 28.10.2026 wird durch Codex durchgeführt; nach dem Nutzerwiderruf wurde Claude nicht mehr beauftragt. Neue Nachweise stehen in [offline-performance.md](docs/offline-performance.md), [macOS-upgrade.md](docs/macOS-upgrade.md) und [einvoice.md](docs/einvoice.md). Die ältere Claude-Abnahme erstreckt sich nicht auf diese neuen Laufzeitänderungen.
 

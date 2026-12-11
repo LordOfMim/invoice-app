@@ -3,8 +3,8 @@ import * as React from "react";
 import { cn } from "./lib/cn";
 
 /*
- * Identity block of one object: 44px square mark on the near-black fill (radius 10) with 14px semibold initials,
- * name row (24px semibold + status pill) and a muted 14px description row with an optional reference.
+ * Identity block of one object: 48px square mark (muted surface, radius 12, 17px semibold initials in secondary ink),
+ * name row (large title + status pill) and a muted 15px description row with an optional reference.
  */
 export interface IdentityHeaderProps
   extends React.HTMLAttributes<HTMLDivElement> {
@@ -43,7 +43,7 @@ export function IdentityHeader({
       {avatar ?? (
         <span
           aria-hidden
-          className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-fill font-sans text-xl/4.5 font-semibold tracking-loose text-white"
+          className="flex size-12 shrink-0 items-center justify-center rounded-card-sm bg-surface-muted font-sans text-2xl/5 font-semibold text-ink-secondary"
         >
           {initials}
         </span>
@@ -52,7 +52,7 @@ export function IdentityHeader({
         {/* The status wraps under the name when both don't fit (phones),
             instead of squeezing the truncating name to nothing. */}
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <h1 className="min-w-0 max-w-full truncate font-sans text-display font-semibold tracking-title text-ink">
+          <h1 className="min-w-0 max-w-full truncate font-sans text-display font-semibold tracking-display text-ink">
             {name}
           </h1>
           {/* Bounded, not shrink-0: a status wider than the row (pills +
@@ -60,19 +60,14 @@ export function IdentityHeader({
           {status != null && <span className="min-w-0 max-w-full">{status}</span>}
         </div>
         {(description != null || slug != null) && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-4">
             {description != null && (
-              <span className="truncate font-sans text-lg tracking-snug text-ink-muted">
+              <span className="truncate font-sans text-xl text-ink-muted">
                 {description}
               </span>
             )}
-            {description != null && slug != null && (
-              <span aria-hidden className="font-sans text-sm text-line-dash">
-                ·
-              </span>
-            )}
             {slug != null && (
-              <span className="truncate font-sans text-sm text-ink-muted">
+              <span className="truncate font-sans text-base text-ink-muted">
                 {slug}
               </span>
             )}
