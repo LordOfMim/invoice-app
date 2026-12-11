@@ -2,10 +2,11 @@
 
 Alle nennenswerten Änderungen an Helferlein. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## 1.5.0 – unveröffentlicht
+## 1.5.0 – 2026-12-11
 
-Neue Oberfläche, echte PDF-Vorschau beim Schreiben und eine verschlüsselte lokale Datenbank. Bestehende Daten werden beim
-ersten Start geprüft übernommen; das Original bleibt unverändert gesichert.
+Neue Oberfläche, eine Rechnungsmaske mit E-Rechnung im selben Ablauf, echte PDF-Vorschau beim Schreiben und eine
+verschlüsselte lokale Datenbank. Bestehende Daten werden beim ersten Start geprüft übernommen; das Original bleibt
+unverändert gesichert.
 
 ### Daten
 
@@ -46,6 +47,33 @@ ersten Start geprüft übernommen; das Original bleibt unverändert gesichert.
   nennt Datum und Uhrzeit des Stands.
 - Tastatur: Nach dem Schließen eines Seitenpanels steht der Fokus wieder auf dem auslösenden Knopf; „Zurücksetzen“ in Filterzeilen
   verschiebt die Liste nicht mehr.
+- Einstellungen › Darstellung und Sprache: neben „Standard“ (weiße Seiten, unverändert) die Darstellung „Ruhig“ mit leicht
+  getönter Seite. Felder, Karten und das PDF bleiben weiß; Rechnungen sind davon nicht betroffen.
+
+### Rechnung ausfüllen, Kunden und E-Mail
+
+- **Ein Formular statt Registerkarten**: Rechnungen und Angebote werden in vier Abschnitten ausgefüllt – Kunde, Leistungen,
+  Zahlung, Fertigstellen. Eine feste Leiste trägt Sprungmarken, Zustand und die eine Hauptaktion. Die Ausgabe (PDF, ZUGFeRD
+  oder XRechnung) wird beim Fertigstellen gewählt; jede für die E-Rechnung fehlende Angabe steht am zuständigen Feld, auch
+  Befunde des Prüfprogramms. Bisherige Adressen und Sprungmarken funktionieren weiter.
+- Die Hauptaktion folgt dem Beleg: Entwurf stellen, frisch gestellte Rechnung versenden, überfällige mahnen, angenommenes
+  Angebot umwandeln. Nach der letzten Mahnstufe heißt sie „… erneut schreiben“.
+- **Start und Suche**: Der Start zeigt, was als Nächstes dran ist; überfällige und bald fällige Rechnungen öffnen bei der
+  Zahlung. Die Suche (⌘K / Strg+K) findet Kunden, Belege und Seiten, auch über Beträge vom Kontoauszug („517,65“),
+  Schreibweisen ohne Umlaute („Kruemelmann“), Zustände („überfällig“, „Mahnung“) und Leitweg-IDs.
+- **Kunden übernehmen**: Auswahl, Kundenseite, Angebotsumwandlung, Duplikat, Standardrechnung und Serienrechnung übernehmen
+  Kunden auf dieselbe Weise. Ein neuer Empfänger bringt keine Werte des vorherigen mehr mit (Leitweg-ID, E-Rechnungsadresse,
+  USt-IdNr., Anrede, Bestellnummer, Zahlungsziel, § 13b). Änderungen am Kundenprofil werden bei Entwürfen und Angeboten
+  feldweise zur Übernahme angeboten; gestellte Rechnungen bleiben unberührt.
+- Kundenprofil „Rechnungsempfang“: bevorzugte Ausgabe, E-Rechnungsadresse getrennt vom Mailkontakt, Leitweg-ID,
+  Zahlungsziel, Land und § 13b; „Im Kundenprofil merken“ direkt aus der Rechnung. Bestellnummer (BT-13) je Rechnung und
+  weitere Adresszeilen.
+- **E-Mail**: „Per E-Mail senden“ (eingebautes Postfach) und „Im Mailprogramm öffnen“ (Apple Mail auf dem Mac, sonst ein
+  vollständiger `.eml`-Entwurf) tragen dieselben Dateien: PDF, geprüfte ZUGFeRD-PDF oder XRechnung-XML mit lesbarer PDF,
+  dazu die gespeicherten Anhänge der Rechnung. Der Dialog nennt, woher die vorgeschlagene Adresse stammt; Mahnungen gehen an
+  dieselbe Adresse wie die Rechnung. Ein abgelehnter Versand wird sichtbar gemeldet, Text und Dateien bleiben erhalten.
+- Ein nie bearbeiteter Entwurf aus „Neue Rechnung“ zählt nicht als offene Arbeit; „Neue Rechnung“ öffnet ihn wieder, statt
+  einen weiteren anzulegen. Ein leerer Zahlungsbetrag erfasst den angezeigten offenen Betrag.
 
 ### Behoben
 
@@ -61,6 +89,8 @@ ersten Start geprüft übernommen; das Original bleibt unverändert gesichert.
   Beträge ab.
 - Fachunternehmererklärung: Der Text lässt sich als Vorgabe merken; unbekannte Vorgabefelder bleiben erhalten.
 - Ein PDF, das bei offenem Menü entstand (z. B. für die E-Mail), war bei klassischen Scrollbalken etwas schmaler.
+- Eine im Duplikat geänderte Adresse landet auch in der XRechnung; vorher konnte dort die alte Adresse stehen bleiben.
+- Fehlt einer gestellten Rechnung eine Angabe, steht dort jetzt „fehlt“; vorher hieß es „offen“ wie bei einem Entwurf.
 
 ## 1.4.1 – 2026-11-17
 
