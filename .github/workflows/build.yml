@@ -93,7 +93,7 @@ jobs:
           pattern: helferlein-*
           merge-multiple: true
           path: dist
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           draft: true
